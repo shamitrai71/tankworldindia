@@ -6192,7 +6192,8 @@ function openBatchLogoModal() {
      (e.g. <code>larsen-and-toubro-limited.png</code> or <code>Larsen and Toubro Limited.png</code>).
      Anything that doesn't auto-match gets a dropdown to assign by hand — nothing uploads to
      the wrong company silently.</p>
-     <input type="file" id="batchLogoFiles" accept="image/*" multiple onchange="handleBatchLogoFiles()">`;
+     <input type="file" id="batchLogoFiles" accept="image/*" multiple onchange="handleBatchLogoFiles()">
+     ${batchLogoRemoveHtml()}`;
   document.getElementById('batchLogoModal').classList.add('open');
   // Same fix as the company editor: the modal persists in the DOM between
   // opens, so without this its scroll position carries over from the last
@@ -6204,6 +6205,59 @@ function closeBatchLogoModal() {
   document.getElementById('batchLogoModal').classList.remove('open');
   batchLogoRows.forEach(r => r.objectUrl && URL.revokeObjectURL(r.objectUrl));
   batchLogoRows = [];
+}
+
+// ── Remove logos from a list (29 Nov 2026) ──
+// Paste slugs, one per line (or a CSV whose first column is the slug), and
+// clear their logo. Same write as "Remove logo" in the company editor
+// (logo: null on companies/{slug}, mirrored into companyEdits), so the next
+// publish keeps them cleared. The image files in Storage are left alone.
+function batchLogoRemoveHtml() {
+  return `<details class="bl-remove" style="margin-top:14px;">
+    <summary style="cursor:pointer;font-weight:600;">Remove logos from a list</summary>
+    <p class="ed-hint">One slug per line, or paste a CSV whose first column is the slug.
+      Each listed company's logo is cleared, the same as "Remove logo" in the company editor.</p>
+    <textarea id="blRemoveList" rows="6" style="width:100%;font-family:monospace;font-size:12px;"
+      oninput="previewBatchLogoRemove()" placeholder="company-slug-one&#10;company-slug-two"></textarea>
+    <div class="ed-hint" id="blRemovePreview"></div>
+    <button class="btn-action ghost" onclick="runBatchLogoRemove()">Remove these logos</button>
+    <div class="admin-log" id="blRemoveLog"></div>
+  </details>`;
+}
+function parseBatchLogoRemove() {
+  if (!_blBySlug) buildBatchLogoIndex();
+  const txt = (document.getElementById('blRemoveList') || {}).value || '';
+  const slugs = [...new Set(txt.split(/\r?\n/).map(l => l.split(',')[0].replace(/"/g, '').trim())
+    .filter(l => l && l !== 'slug'))];
+  const known = [], unknown = [];
+  for (const sl of slugs) (_blBySlug.has(sl) ? known : unknown).push(sl);
+  return { known, unknown };
+}
+function previewBatchLogoRemove() {
+  const { known, unknown } = parseBatchLogoRemove();
+  const withLogo = known.filter(sl => _blBySlug.get(sl).logo).length;
+  const el = document.getElementById('blRemovePreview');
+  if (el) el.textContent = `${known.length} companies found (${withLogo} have a logo now)` +
+    (unknown.length ? ` · ${unknown.length} not found: ${unknown.slice(0, 5).join(', ')}${unknown.length > 5 ? '…' : ''}` : '');
+}
+async function runBatchLogoRemove() {
+  if (!isAdminUser(currentUser)) { alert('Admin only.'); return; }
+  const { known } = parseBatchLogoRemove();
+  if (!known.length) { alert('No listed company was found.'); return; }
+  if (!confirm(`Clear the logo of ${known.length} compan${known.length === 1 ? 'y' : 'ies'}?`)) return;
+  const log = document.getElementById('blRemoveLog');
+  const say = m => { if (log) { log.textContent += m + '\n'; log.scrollTop = log.scrollHeight; } };
+  let ok = 0, failed = 0;
+  for (const sl of known) {
+    try {
+      await FS_REST.setMerge('companies', sl, { logo: null, updatedAt: new Date() });
+      const c = _blBySlug.get(sl); if (c) c.logo = null;
+      ok++;
+      if (ok % 25 === 0) say(`… ${ok} cleared`);
+    } catch (err) { failed++; say(`✗ ${sl} — ${err.message}`); }
+  }
+  say(`Done — ${ok} cleared, ${failed} failed.`);
+  renderAll(); renderAdminList();
 }
 
 // Lookup maps built once per batch (29 Nov 2026). The old per-file
@@ -6336,6 +6390,7 @@ function renderBatchLogoRows() {
      filename — name files after the company's slug or its full name for the best match rate.
      Anything that doesn't auto-match gets a dropdown to assign by hand.</p>
     <input type="file" id="batchLogoFiles" accept="image/*" multiple onchange="handleBatchLogoFiles()">
+    ${batchLogoRows.length === 0 ? batchLogoRemoveHtml() : ''}
     ${batchLogoRows.length > 0 ? `
       <div class="bl-summary">${matched} matched · ${unmatched} need assignment · ${batchLogoRows.length} total</div>
       <label class="ed-hint" style="display:block;margin:6px 0;">
