@@ -6279,8 +6279,11 @@ function blCompany(slug) {
 }
 function matchCompanyForFile(filename) {
   if (!_blBySlug) buildBatchLogoIndex();
+  // Exact file name first: a few older slugs keep double or trailing hyphens
+  // ("aqua---chem") that filenameSlug() would collapse, so they never matched.
+  const raw = filename.replace(/\.[a-zA-Z0-9]+$/, '');
   const fSlug = filenameSlug(filename);
-  const hit = _blBySlug.get(fSlug) || _blByName.get(fSlug);
+  const hit = _blBySlug.get(raw) || _blBySlug.get(fSlug) || _blByName.get(fSlug);
   return hit ? hit.slug : '';
 }
 
