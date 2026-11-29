@@ -6206,23 +6206,42 @@ function closeBatchLogoModal() {
   batchLogoRows = [];
 }
 
+// Lookup maps built once per batch (29 Nov 2026). The old per-file
+// COMPANIES.find + filenameSlug(c.name) scan was 8,800 slugifications per
+// unmatched file, which on a 5,000-file folder froze the tab by itself.
+let _blBySlug = null, _blByName = null;
+function buildBatchLogoIndex() {
+  _blBySlug = new Map(); _blByName = new Map();
+  for (const c of COMPANIES) {
+    _blBySlug.set(c.slug, c);
+    const n = filenameSlug(c.name);
+    if (!_blByName.has(n)) _blByName.set(n, c);
+  }
+}
+function blCompany(slug) {
+  if (!slug) return null;
+  if (!_blBySlug) buildBatchLogoIndex();
+  return _blBySlug.get(slug) || null;
+}
 function matchCompanyForFile(filename) {
+  if (!_blBySlug) buildBatchLogoIndex();
   const fSlug = filenameSlug(filename);
-  let hit = COMPANIES.find(c => c.slug === fSlug);
-  if (hit) return hit.slug;
-  hit = COMPANIES.find(c => filenameSlug(c.name) === fSlug);
+  const hit = _blBySlug.get(fSlug) || _blByName.get(fSlug);
   return hit ? hit.slug : '';
 }
 
 function handleBatchLogoFiles() {
   const input = document.getElementById('batchLogoFiles');
   const files = Array.from(input.files || []);
-  batchLogoRows = files.map(file => {
+  batchLogoRows.forEach(r => r.objectUrl && URL.revokeObjectURL(r.objectUrl));
+  buildBatchLogoIndex();
+  batchLogoRows = files.map((file, i) => {
     const matchedSlug = matchCompanyForFile(file.name);
-    const matchedCompany = matchedSlug ? COMPANIES.find(c => c.slug === matchedSlug) : null;
+    const matchedCompany = blCompany(matchedSlug);
     return {
       file,
-      objectUrl: URL.createObjectURL(file),
+      i,
+      objectUrl: null, // created only for rows actually shown (see BL_SHOW_MATCHED)
       matchedSlug,
       alreadyHasLogo: !!(matchedCompany && matchedCompany.logo),
       status: 'pending', // pending | done | failed | skipped
@@ -6248,10 +6267,22 @@ function sharedCompanyOptionsHtml() {
   return _companyOptionsHtmlCache;
 }
 
+// Large folders (5,000+ files): only unmatched rows (which need a decision)
+// plus the first BL_SHOW_MATCHED matched rows are drawn; the rest are listed
+// as a count and still upload. Thumbnails are made only for drawn rows.
+const BL_SHOW_MATCHED = 150;
+function blShownRows() {
+  const out = []; let m = 0;
+  batchLogoRows.forEach((r, i) => {
+    if (!r.matchedSlug || r.status !== 'pending') { if (!r.matchedSlug) out.push(i); return; }
+    if (m < BL_SHOW_MATCHED) { out.push(i); m++; }
+  });
+  return out;
+}
 function renderBatchLogoRows() {
+  batchLogoRows.forEach((r, i) => { r.i = i; });
   const matched = batchLogoRows.filter(r => r.matchedSlug && r.status === 'pending').length;
   const unmatched = batchLogoRows.filter(r => !r.matchedSlug && r.status === 'pending').length;
-  const optionsHtml = sharedCompanyOptionsHtml();
 
   // NOTE: no per-row string mutation of optionsHtml (previously a
   // .replace() call per row — on a ~2,000-option string that's real cost
@@ -6269,12 +6300,16 @@ function renderBatchLogoRows() {
   // clicks it. Only genuinely UNMATCHED rows — normally a small fraction of
   // a large batch — get an eager dropdown, since those need a decision
   // before upload can proceed anyway.
-  const rowsHtml = batchLogoRows.map((r, i) => {
-    const c = r.matchedSlug ? COMPANIES.find(x => x.slug === r.matchedSlug) : null;
+  const shown = blShownRows();
+  const hiddenCount = batchLogoRows.length - shown.length;
+  const rowsHtml = shown.map(i => {
+    const r = batchLogoRows[i];
+    if (!r.objectUrl) r.objectUrl = URL.createObjectURL(r.file);
+    const c = blCompany(r.matchedSlug);
     const needsDropdown = r.status === 'pending' && !r.matchedSlug;
     return `
       <div class="bl-row ${r.status}" data-row-index="${i}">
-        <img src="${r.objectUrl}" class="bl-thumb" alt="">
+        <img src="${r.objectUrl}" class="bl-thumb" alt="" loading="lazy" decoding="async">
         <div class="bl-file">
           <div class="bl-filename">${r.file.name}</div>
           <div class="bl-status-line">${r.status === 'done' ? `<span class="bl-status ok">Uploaded to ${c ? c.name : r.matchedSlug}</span>`
@@ -6288,10 +6323,7 @@ function renderBatchLogoRows() {
           <button class="btn-mini rust" onclick="removeBatchLogoRow(${i})">Remove</button>
         ` : ''}
         ${needsDropdown ? `
-          <select class="bl-select" onchange="reassignBatchRow(${i}, this.value)">
-            <option value="">— assign a company —</option>
-            ${optionsHtml}
-          </select>
+          <button class="btn-mini" onclick="lazyOpenBatchRowSelect(${i})">Assign…</button>
           <button class="btn-mini rust" onclick="removeBatchLogoRow(${i})">Remove</button>
         ` : ''}
       </div>`;
@@ -6310,7 +6342,7 @@ function renderBatchLogoRows() {
         <input type="checkbox" id="blSkipExisting" ${alreadyHasCount > 0 ? 'checked' : ''}>
         Skip companies that already have a logo${alreadyHasCount > 0 ? ` (${alreadyHasCount} of these do — safe to re-run this same folder any time; already-uploaded ones won't be touched)` : ''}
       </label>
-      <div class="bl-rows">${rowsHtml}</div>
+      <div class="bl-rows">${rowsHtml}${hiddenCount > 0 ? `<div class="ed-hint" style="padding:6px 2px;">+ ${hiddenCount.toLocaleString()} more matched file${hiddenCount === 1 ? '' : 's'} not listed — they upload with the rest; progress shows in the log below.</div>` : ''}</div>
       <div class="admin-log" id="batchLogoLog"></div>
     ` : ''}`;
 
@@ -6356,11 +6388,15 @@ function lazyOpenBatchRowSelect(i) {
 // only the one row that just finished, not the other 245 rows and not their
 // dropdowns. This is what actually fixes the freeze: the loop no longer
 // rebuilds ~2,000 options × up to 246 rows on every iteration.
+let _blSummaryTick = 0;
 function updateBatchLogoRowStatus(i, r) {
+  // Summary counts: recount at most every 25 rows (a full recount per row
+  // is 5,000 × 5,000 on a big folder).
+  if (++_blSummaryTick % 25 === 0) blUpdateSummary();
   const rowEl = document.querySelector(`.bl-row[data-row-index="${i}"]`);
   if (!rowEl) return;
   rowEl.className = `bl-row ${r.status}`;
-  const c = r.matchedSlug ? COMPANIES.find(x => x.slug === r.matchedSlug) : null;
+  const c = blCompany(r.matchedSlug);
   const statusLine = rowEl.querySelector('.bl-status-line');
   if (statusLine) {
     statusLine.innerHTML = r.status === 'done' ? `<span class="bl-status ok">Uploaded to ${c ? c.name : r.matchedSlug}</span>`
@@ -6377,14 +6413,16 @@ function updateBatchLogoRowStatus(i, r) {
   if (r.status !== 'pending') {
     rowEl.querySelectorAll('.btn-mini').forEach(b => b.remove());
   }
-  // Summary line at the top (matched/unmatched/total counts) — cheap to
-  // recompute and update in place, no full re-render needed.
+}
+function blUpdateSummary() {
   const summaryEl = document.querySelector('.bl-summary');
-  if (summaryEl) {
-    const matched = batchLogoRows.filter(x => x.matchedSlug && x.status === 'pending').length;
-    const unmatched = batchLogoRows.filter(x => !x.matchedSlug && x.status === 'pending').length;
-    summaryEl.textContent = `${matched} matched · ${unmatched} need assignment · ${batchLogoRows.length} total`;
+  if (!summaryEl) return;
+  let matched = 0, unmatched = 0, done = 0;
+  for (const x of batchLogoRows) {
+    if (x.status === 'done') done++;
+    else if (x.status === 'pending') { if (x.matchedSlug) matched++; else unmatched++; }
   }
+  summaryEl.textContent = `${matched} matched · ${unmatched} need assignment · ${done} uploaded · ${batchLogoRows.length} total`;
 }
 
 function reassignBatchRow(i, slug) {
@@ -6415,7 +6453,7 @@ async function runBatchLogoUpload() {
     for (const r of assignable) {
       if (r.alreadyHasLogo) {
         r.status = 'skipped';
-        updateBatchLogoRowStatus(batchLogoRows.indexOf(r), r);
+        updateBatchLogoRowStatus(r.i, r);
       }
     }
     assignable = assignable.filter(r => r.status === 'pending');
@@ -6433,10 +6471,10 @@ async function runBatchLogoUpload() {
 
   let ok = 0, failed = 0;
   for (const r of assignable) {
-    const label = COMPANIES.find(c => c.slug === r.matchedSlug)?.name || r.matchedSlug;
+    const label = blCompany(r.matchedSlug)?.name || r.matchedSlug;
     // Index in the FULL batchLogoRows array (not `assignable`, which is a
     // filtered subset) — the DOM rows are keyed by that original index.
-    const rowIdx = batchLogoRows.indexOf(r);
+    const rowIdx = r.i;
     if (r.file.size > 2 * 1024 * 1024) {
       r.status = 'failed'; failed++;
       batchLogoLog(`✗ ${r.file.name} → ${label} — too large (2 MB max)`);
@@ -6455,7 +6493,7 @@ async function runBatchLogoUpload() {
       const snap = await ref.put(r.file, { contentType: r.file.type });
       const url = await snap.ref.getDownloadURL();
       await FS_REST.setMerge('companies', r.matchedSlug, { logo: url, updatedAt: new Date() });
-      const c = COMPANIES.find(x => x.slug === r.matchedSlug);
+      const c = blCompany(r.matchedSlug);
       if (c) c.logo = url;
       r.status = 'done'; ok++;
       batchLogoLog(`✓ ${r.file.name} → ${label}`);
@@ -6468,6 +6506,7 @@ async function runBatchLogoUpload() {
     // cause of the page freezing on large batches.
     updateBatchLogoRowStatus(rowIdx, r);
   }
+  blUpdateSummary();
   const skippedCount = batchLogoRows.filter(r => r.status === 'skipped').length;
   batchLogoLog(`\nDone — ${ok} uploaded, ${failed} failed${skippedCount ? `, ${skippedCount} skipped (already had a logo)` : ''}.`);
   renderAll();
