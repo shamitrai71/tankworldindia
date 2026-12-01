@@ -1,0 +1,13 @@
+TWI build 2026-12-01e  (logo thumbnails, front-page insight strip, edit pruning)
+
+1. Deploy TWI_Deploy/index.html as usual (firebase deploy --only hosting).
+2. Publish roster TWI_companies_2026-12-01f_8776.json (Admin > Publish roster).
+   When it asks "N in-app edit(s) changed nothing in this file", answer OK
+   to delete those edit documents (deleted companies are always kept).
+3. Admin > "Set logo cache (7 days)" once.
+4. Logo thumbnails for the existing logos need CORS on the bucket, set once:
+     gsutil cors set cors.json gs://tankworldindia-t5.firebasestorage.app
+   (or: gcloud storage buckets update gs://tankworldindia-t5.firebasestorage.app --cors-file=cors.json)
+   Then Admin > "Make logo thumbnails". Originals are copied to logos-original/
+   first; every logo link keeps working (same file path and token).
+New logo uploads are shrunk to 192 px WebP automatically (SVG and files under 12 KB kept as they are).

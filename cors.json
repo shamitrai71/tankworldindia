@@ -1,0 +1,8 @@
+[
+  {
+    "origin": ["https://tankworldindia.com", "https://www.tankworldindia.com", "https://tankworldindia-t5.web.app", "https://tankworldindia-t5.firebaseapp.com"],
+    "method": ["GET", "HEAD"],
+    "responseHeader": ["Content-Type", "Content-Length"],
+    "maxAgeSeconds": 3600
+  }
+]

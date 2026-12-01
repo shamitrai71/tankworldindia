@@ -1152,6 +1152,13 @@ body:has(#cmpBar[style*="flex"]) footer{ padding-bottom:70px; }
 #companyGrid.picker{ display:grid; grid-template-columns:repeat(auto-fill,minmax(200px,1fr)); gap:12px; }
 #companyGrid.picker .picker-head{ grid-column:1/-1; font-size:14px; font-weight:600; color:var(--ink,#1d2433); margin:4px 0 2px; }
 .sheet-label{ margin:14px 0 6px; }
+.glance-strip{ display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:12px; margin:8px 0 24px; }
+.gs-card{ border:1px solid var(--line); border-radius:var(--radius); background:var(--paper-raised); padding:14px 16px; }
+.gs-t{ font-size:12px; font-weight:600; letter-spacing:.04em; text-transform:uppercase; opacity:.7; margin-bottom:8px; }
+.gs-list{ display:flex; flex-wrap:wrap; gap:6px; }
+.gs-list a{ display:inline-flex; gap:6px; align-items:baseline; padding:5px 10px; border:1px solid var(--line); border-radius:999px; text-decoration:none; color:inherit; font-size:13px; }
+.gs-list a:hover{ border-color:currentColor; }
+.gs-list a b{ font-weight:600; }
 .card-tags .tag[role="link"]{ cursor:pointer; }
 .card-tags .tag[role="link"]:hover{ text-decoration:underline; }
 .sheet-item.active .si-n{ color:var(--blue); }
@@ -2708,7 +2715,15 @@ async function publishRoster(roster, sourceName, opts = {}) {
     if (t !== e._docId && bySlug.has(t)) { if (!e._deleted) { rosterApplyEdit(out, bySlug, t, e); editsRenamed++; } }
     else rosterApplyEdit(out, bySlug, e._docId, e);
   }
-  for (const e of edits) if (slugs.has(e._docId) && !e._skip) rosterApplyEdit(out, bySlug, e._docId, e);
+  // An edit that changes nothing in this file is already part of it; Publish
+  // offers to delete those afterwards so later publishes read fewer edits
+  // (1 Dec 2026). Deletions are always kept.
+  const redundant = [];
+  for (const e of edits) if (slugs.has(e._docId) && !e._skip) {
+    const before = JSON.stringify(bySlug.get(e._docId) || null);
+    rosterApplyEdit(out, bySlug, e._docId, e);
+    if (!e._deleted && JSON.stringify(bySlug.get(e._docId) || null) === before) redundant.push(e._docId);
+  }
   // 4. encode and write
   // Email and phone are admin-only: collect them for adminData/contacts, leave
   // presence flags in the roster, then scrub strips the values.
@@ -2760,6 +2775,13 @@ async function publishRoster(roster, sourceName, opts = {}) {
     catch (e) { say(`⚠ ${slug}: old deletion not cleared (${e.message})`); }
   }
   if (lost.length) say(`⚠ Not in the new file but had owner/profile data: ${lost.map(p => p.slug).join(', ')}`);
+  if (redundant.length && !opts.skipConfirm && confirm(`${redundant.length} in-app edit(s) changed nothing in this file — it already holds them.\n\nDelete those edit documents now? Later publishes then read fewer documents. Deleted companies' records are kept.`)) {
+    let n = 0;
+    for (let i = 0; i < redundant.length; i += 20) {
+      await Promise.all(redundant.slice(i, i + 20).map(async id => { try { await FS_REST.deleteDoc(ROSTER.EDITS, id); n++; } catch (e) {} }));
+    }
+    say(`✓ ${n} edit(s) already in the file deleted`);
+  }
   await CompanyStore.load();
   return { version, count: out.length, parts: nParts, carried, edits: edits.length, lost: lost.map(p => p.slug) };
 }
@@ -4221,9 +4243,16 @@ function renderLandingPage() {
   // Quick chips: the busiest categories in this country (not whole sections).
   const quick = allCategoryNodes().filter(n => !n.parent && cc[n.slug]).sort((a, b) => cc[b.slug] - cc[a.slug]).slice(0, 6);
   const sectionTiles = CATEGORY_TREE.map(l1 => ({ l1, n: cc[l1.slug] || 0 })).sort((a, b) => b.n - a.n);
+  // Front-page insights (1 Dec 2026): worked out from the roster in memory, no reads.
+  const tm = {}; pool.forEach(c => companyTypes(c).forEach(k => { tm[k] = (tm[k] || 0) + 1; }));
+  const types = COMPANY_TYPES.filter(([k]) => tm[k]).map(([k, l]) => ({ k, l, n: tm[k] })).sort((a, b) => b.n - a.n);
+  const cm = {}; pool.forEach(c => { const nm = companyCity(c); if (nm) { const k = nm.toLowerCase(); (cm[k] = cm[k] || { nm, n: 0 }).n++; } });
+  const cities = Object.values(cm).sort((a, b) => b.n - a.n || a.nm.localeCompare(b.nm)).slice(0, 8);
+  const RT = k => urlFromRoute(buildFilterHash(null, 'all', null, null, '', [here.iso], null, [], [k]));
+  const RC = nm => urlFromRoute(buildFilterHash(null, 'all', null, null, '', [here.iso], null, [nm]));
   const ctry = all.slice().sort((x, y) => (y.iso === 'IN') - (x.iso === 'IN'));
   const opts = all.slice().sort((a, b) => (b.iso === 'IN') - (a.iso === 'IN') || a.name.localeCompare(b.name));
-  const ctryTile = x => `<a class="ctry-tile${x.iso === 'IN' ? ' ctry-home' : ''}${x.iso === here.iso ? ' ctry-on' : ''}" href="${buildFilterHash(null, 'all', null, null, '', [x.iso], null, [])}">
+  const ctryTile = x => `<a class="ctry-tile${x.iso === 'IN' ? ' ctry-home' : ''}${x.iso === here.iso ? ' ctry-on' : ''}" href="${urlFromRoute(buildFilterHash(null, 'all', null, null, '', [x.iso], null, []))}">
       <img src="https://flagcdn.com/40x30/${x.iso.toLowerCase()}.png" width="32" height="24" alt="" loading="lazy" onerror="this.remove()">
       <span class="ct-name">${psEsc(x.name)}</span><span class="ct-n">${x.n.toLocaleString()}</span></a>`;
   el.innerHTML = `
@@ -4250,6 +4279,13 @@ function renderLandingPage() {
         ${quick.length ? `<div class="quick-chips"><span>Popular in ${psEsc(here.name)}:</span>${quick.map(n =>
           `<a href="${R(n.slug)}"><b>${n.code}</b> ${psEsc(n.name)}</a>`).join('')}</div>` : ''}
       </div>
+
+      ${types.length || cities.length ? `<div class="glance-strip">
+        ${types.length ? `<div class="gs-card"><div class="gs-t">Company types in ${psEsc(here.name)}</div><div class="gs-list">${types.map(t =>
+          `<a href="${RT(t.k)}"><span>${psEsc(t.l)}</span><b>${t.n.toLocaleString('en-IN')}</b></a>`).join('')}</div></div>` : ''}
+        ${cities.length ? `<div class="gs-card"><div class="gs-t">Top cities in ${psEsc(here.name)}</div><div class="gs-list">${cities.map(x =>
+          `<a href="${RC(x.nm)}"><span>${psEsc(x.nm)}</span><b>${x.n.toLocaleString('en-IN')}</b></a>`).join('')}</div></div>` : ''}
+      </div>` : ''}
 
       <div class="landing-cats-head">
         <div class="em-mark">BROWSE ${psEsc(here.name.toUpperCase())} BY CATEGORY</div>
@@ -6186,6 +6222,7 @@ function renderAdminPage() {
       <button class="btn-action ghost" onclick="openBatchLogoModal()">Batch upload logos</button>
       <button class="btn-action ghost" onclick="relinkLogosFromStorage()" title="Repairs logos wiped by a re-seed — no re-upload needed">Relink logos from Storage</button>
       <button class="btn-action ghost" onclick="setLogoCacheAll()" title="Sets a 7-day browser cache on every logo file in Storage (1 Dec 2026)">Set logo cache (7 days)</button>
+      <button class="btn-action ghost" onclick="shrinkLogosAll()" title="Replaces each logo file with a 192 px WebP thumbnail, keeping its link; originals copied to logos-original/">Make logo thumbnails</button>
       <button class="btn-action ghost" onclick="navRoute('#/')">Back to directory</button>
     </div>
     <div class="admin-log" id="adminLog"></div>
@@ -6723,9 +6760,9 @@ async function runBatchLogoUpload() {
       continue;
     }
     try {
-      const ext = (r.file.name.split('.').pop() || 'png').toLowerCase();
-      const ref = fbStorage.ref().child(`logos/${r.matchedSlug}.${ext}`);
-      const snap = await ref.put(r.file, { contentType: r.file.type, cacheControl: LOGO_CACHE });
+      const img = await logoForUpload(r.file);
+      const ref = fbStorage.ref().child(`logos/${r.matchedSlug}.${img.ext}`);
+      const snap = await ref.put(img.blob, { contentType: img.type, cacheControl: LOGO_CACHE });
       const url = await snap.ref.getDownloadURL();
       await FS_REST.setMerge('companies', r.matchedSlug, { logo: url, updatedAt: new Date() });
       const c = blCompany(r.matchedSlug);
@@ -7709,9 +7746,9 @@ async function uploadLogo() {
   if (!file.type.startsWith('image/')) { status.textContent = 'Images only.'; return; }
   try {
     status.textContent = 'Uploading…';
-    const ext = (file.name.split('.').pop() || 'png').toLowerCase();
-    const ref = fbStorage.ref().child(`logos/${editDraft.slug}.${ext}`);
-    const snap = await ref.put(file, { contentType: file.type, cacheControl: LOGO_CACHE });
+    const img = await logoForUpload(file);
+    const ref = fbStorage.ref().child(`logos/${editDraft.slug}.${img.ext}`);
+    const snap = await ref.put(img.blob, { contentType: img.type, cacheControl: LOGO_CACHE });
     editDraft.logo = await snap.ref.getDownloadURL();
     renderCompanyEditor();
     document.getElementById('logoStatus').textContent = 'Uploaded — remember to Save.';
@@ -8488,6 +8525,62 @@ async function bulkApply(mode) {
 // Logo files are cached by browsers for 7 days (decided 1 Dec 2026). New uploads
 // carry it; this sets it on every file already under logos/ in Storage.
 const LOGO_CACHE = 'public, max-age=604800';
+// Logo thumbnails (1 Dec 2026): logos are shown at up to 96 px, so files are
+// kept at most 192 px on the long side as WebP (about 4-8 KB instead of 21 KB).
+const LOGO_MAX_PX = 192;
+async function shrinkLogo(blob) {
+  const bmp = await createImageBitmap(blob);
+  const k = Math.min(1, LOGO_MAX_PX / Math.max(bmp.width, bmp.height));
+  const cv = document.createElement('canvas');
+  cv.width = Math.max(1, Math.round(bmp.width * k)); cv.height = Math.max(1, Math.round(bmp.height * k));
+  const cx = cv.getContext('2d'); cx.imageSmoothingQuality = 'high'; cx.drawImage(bmp, 0, 0, cv.width, cv.height);
+  if (bmp.close) bmp.close();
+  return await new Promise((ok, bad) => cv.toBlob(b => b ? ok(b) : bad(new Error('WebP encode failed')), 'image/webp', 0.86));
+}
+// New uploads: shrunk to a WebP thumbnail unless the file is an SVG or already small.
+async function logoForUpload(file) {
+  const ext0 = (file.name.split('.').pop() || 'png').toLowerCase();
+  if (/svg/.test(file.type) || file.size < 12 * 1024) return { blob: file, type: file.type, ext: ext0 };
+  try { const b = await shrinkLogo(file); if (b.size < file.size) return { blob: b, type: 'image/webp', ext: 'webp' }; } catch (e) {}
+  return { blob: file, type: file.type, ext: ext0 };
+}
+// Existing logos: each file is replaced in place by its thumbnail, keeping its
+// download token so every stored logo link keeps working; the original is
+// copied to logos-original/ first, and put back if the link stops loading.
+// Needs CORS on the bucket for this site (cors.json, set once with gsutil).
+async function shrinkLogosAll() {
+  if (!isAdminUser(currentUser)) { alert('Admin only.'); return; }
+  if (!fbStorage) { alert('Storage SDK not loaded.'); return; }
+  const list = COMPANIES.filter(c => c.logo && /firebasestorage\.googleapis\.com\/v0\/b\/[^/]+\/o\/logos%2F/.test(c.logo));
+  if (!confirm(`Make thumbnails for up to ${list.length} logos? Files under 12 KB and SVGs are skipped; each original is copied to logos-original/ first.`)) return;
+  const log = document.getElementById('adminLog') || { textContent: '' };
+  const write = (msg) => { if (log.textContent !== undefined) { log.textContent += msg + '\n'; log.scrollTop = log.scrollHeight; } };
+  const loads = url => new Promise(ok => { const im = new Image(); im.onload = () => ok(im.naturalWidth > 0); im.onerror = () => ok(false); im.src = url + (url.includes('?') ? '&' : '?') + 'chk=' + Date.now(); });
+  let done = 0, skipped = 0, failed = 0, before = 0, after = 0;
+  for (let i = 0; i < list.length; i += 8) {
+    await Promise.all(list.slice(i, i + 8).map(async c => {
+      try {
+        const u = new URL(c.logo), path = decodeURIComponent(u.pathname.split('/o/')[1]), token = u.searchParams.get('token');
+        if (!token) { skipped++; return; }
+        const ref = fbStorage.ref(path), m = await ref.getMetadata();
+        if (/svg/.test(m.contentType || '') || m.size < 12 * 1024 || (m.customMetadata && m.customMetadata.twiThumb)) { skipped++; return; }
+        const orig = await ref.getBlob();
+        const small = await shrinkLogo(orig);
+        if (small.size > orig.size * 0.8) { skipped++; return; }
+        try { await fbStorage.ref('logos-original/' + path.split('/').pop()).put(orig, { contentType: m.contentType }); }
+        catch (e) { write(`⚠ ${c.slug}: original not copied (${e.code || e.message}); skipped`); skipped++; return; }
+        await ref.put(small, { contentType: 'image/webp', cacheControl: LOGO_CACHE, customMetadata: { firebaseStorageDownloadTokens: token, twiThumb: '1' } });
+        if (!(await loads(c.logo))) {
+          await ref.put(orig, { contentType: m.contentType, cacheControl: LOGO_CACHE, customMetadata: { firebaseStorageDownloadTokens: token } });
+          write(`✗ ${c.slug}: link did not load after the change; original put back`); failed++; return;
+        }
+        done++; before += orig.size; after += small.size;
+      } catch (e) { failed++; if (failed <= 10) write(`✗ ${c.slug}: ${e.code || e.message}`); }
+    }));
+    if ((i / 8) % 50 === 0) write(`… ${Math.min(i + 8, list.length)} of ${list.length}`);
+  }
+  write(`Done — ${done} made smaller (${Math.round(before / 1024)} KB → ${Math.round(after / 1024)} KB), ${skipped} skipped, ${failed} failed.`);
+}
 async function setLogoCacheAll() {
   if (!isAdminUser(currentUser)) { alert('Admin only.'); return; }
   if (!fbStorage) { alert('Storage SDK not loaded.'); return; }
