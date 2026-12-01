@@ -19,7 +19,17 @@
       "**/*.zip",
       "**/*.pdf",
       "**/*.docx",
-      "**/*.rules"
+      "**/*.rules",
+      "**/*PRIVATE*",
+      "**/TWI_registry*",
+      "**/TWI_location_sources*",
+      "**/TWI_logos*",
+      "**/TWI_live_roster*",
+      "**/*.jsonl",
+      "**/*.ps1",
+      "**/*.sh",
+      "**/*.xls",
+      "**/Builds/**"
     ],
     "headers": [
       {

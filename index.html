@@ -1149,6 +1149,11 @@ body:has(#cmpBar[style*="flex"]) footer{ padding-bottom:70px; }
 .sheet-head .sheet-n + .sheet-caret{ margin-left:6px; }
 .sheet-item.zero{ opacity:.45; pointer-events:none; }
 .sheet-group.zero > .sheet-head{ opacity:.5; }
+#companyGrid.picker{ display:grid; grid-template-columns:repeat(auto-fill,minmax(200px,1fr)); gap:12px; }
+#companyGrid.picker .picker-head{ grid-column:1/-1; font-size:14px; font-weight:600; color:var(--ink,#1d2433); margin:4px 0 2px; }
+.sheet-label{ margin:14px 0 6px; }
+.card-tags .tag[role="link"]{ cursor:pointer; }
+.card-tags .tag[role="link"]:hover{ text-decoration:underline; }
 .sheet-item.active .si-n{ color:var(--blue); }
 .cf-row.zero{ opacity:.45; cursor:default; }
 .cf-row.zero:hover{ background:none; }
@@ -1364,12 +1369,13 @@ body.on-landing .hdr-search{ visibility:hidden; }
     </button>
     <div class="sidebar-body" id="sidebarBody">
     <div class="region-filter" id="countryFilter"></div>
-    <div class="region-filter" id="cityFilter"></div>
-    <div class="region-filter" id="typeFilter"></div>
     <div class="region-filter" id="regionFilter"></div>
     <div class="region-filter" id="deliveryFilter"></div>
     <div class="region-filter" id="sectorFilter"></div>
+    <div class="rf-label sheet-label">CATEGORY</div>
     <div id="sheetList"></div>
+    <div class="region-filter" id="cityFilter"></div>
+    <div class="region-filter" id="typeFilter"></div>
     <button class="clear-filters" onclick="clearFilters()">Clear all filters</button>
     <div class="sheet-foot"><button type="button" onclick="toggleSidebar(false)">Show <span id="sheetCount">0</span> companies</button></div>
     </div>
@@ -3401,15 +3407,15 @@ function renderBreadcrumb() {
   const el = document.getElementById('backBar'); if (!el) return;
   const parts = ['<a href="/">Home</a>'];
   const iso0 = activeCountries[0];
-  if (iso0) parts.push(`<a href="${buildFilterHash(null, 'all', null, null, '', [iso0], activeSort, [])}">${psEsc(countryNameOf(iso0))}</a>`);
+  if (iso0) parts.push(`<a href="${urlFromRoute(buildFilterHash(null, 'all', null, null, '', [iso0], activeSort, []))}">${psEsc(countryNameOf(iso0))}</a>`);
   let l1 = null, node = null;
   if (activeCats.length === 1) {
     l1 = CATEGORY_TREE.find(x => x.slug === activeCategory);
     if (!l1) { const hit = allCategoryNodes().find(n => n.slug === activeCategory); if (hit) { l1 = hit.l1; node = hit; } }
   }
-  if (l1) { parts.push(`<a href="${hashWith({ cat: [l1.slug], city: activeCities })}">${psEsc(l1.name)}</a>`); if (node) parts.push(`<span>${psEsc(node.name)}</span>`); }
+  if (l1) { parts.push(`<a href="${urlFromRoute(hashWith({ cat: [l1.slug], city: activeCities }))}">${psEsc(l1.name)}</a>`); if (node) parts.push(`<span>${psEsc(node.name)}</span>`); }
   else if (activeCats.length > 1) parts.push(`<span>${activeCats.length} categories</span>`);
-  else parts.push(`<span>${currentQ() ? 'Search results' : 'All companies'}</span>`);
+  else parts.push(`<span>${currentQ() ? 'Search results' : 'Sections'}</span>`);
   if (activeCountries.length && activeCities.length === 1) parts.push(`<span>${psEsc(activeCities[0])}</span>`);
   el.innerHTML = `<nav class="crumbs" aria-label="Breadcrumb">${parts.join('<i>›</i>')}</nav>`;
 }
@@ -3500,11 +3506,15 @@ function updateFacetCounts() {
     el.classList.toggle('zero', !k && !on);
     el.classList.toggle('active', on);
   });
-  document.querySelectorAll('#sheetList .sheet-group[data-l1]').forEach(g => {
+  const groups = [...document.querySelectorAll('#sheetList .sheet-group[data-l1]')];
+  groups.forEach(g => {
     const k = m[g.dataset.l1] || 0, b = g.querySelector('.sheet-n');
     if (b) b.textContent = k.toLocaleString('en-IN');
     g.classList.toggle('zero', !k);
   });
+  // Sections in the drawer by their count in this country, largest first.
+  const sl = document.getElementById('sheetList');
+  if (sl) groups.sort((a, b) => (m[b.dataset.l1] || 0) - (m[a.dataset.l1] || 0)).forEach(g => sl.appendChild(g));
   _ctryCounts = {};
   filteredCompanies('country').forEach(c => { const iso = countryIso(c); if (iso) _ctryCounts[iso] = (_ctryCounts[iso] || 0) + 1; });
   renderCountryFilter();
@@ -3676,7 +3686,7 @@ function cardLinksHtml(c) {
 // R / V squares, flag and place, a two-line description and up to three
 // category chips. Website, LinkedIn, MSME and delivery details are NOT shown
 // on tiles; they stay off until a claimed company chooses to publish them.
-const CARD_PAGE = 48;
+const CARD_PAGE = 24;   // 1 Dec 2026: half the logos per page
 let cardLimit = CARD_PAGE;
 let cardListKey = '';
 let cardView = 'grid';
@@ -3766,6 +3776,40 @@ function dropFilter(k) {
   if (h === '#/') h = '#/?all=1';   // stay on the results page, not the front page
   navRoute(h);
 }
+// ── Start empty (1 Dec 2026): tiles with counts instead of a full list.
+function resultsNarrowed() {
+  if (currentQ() || withinQ.trim() || activeCities.length || activeTypes.length) return true;
+  const top = new Set(CATEGORY_TREE.map(l1 => l1.slug));
+  return activeCats.some(x => !top.has(x));
+}
+function pickCategory(ev, slug) {
+  if (ev) { ev.preventDefault(); ev.stopPropagation(); }
+  navRoute(hashWith({ cat: [slug] }));
+}
+function renderPickerTiles(list) {
+  const grid = document.getElementById('companyGrid');
+  const more = document.getElementById('cardsMore');
+  const empty = document.getElementById('emptyState');
+  empty.style.display = 'none'; if (more) more.innerHTML = '';
+  grid.classList.remove('as-list'); grid.classList.add('picker');
+  const count = slugs => { const set = new Set(slugs); return list.reduce((a, c) => a + (c.cats.some(x => set.has(x)) ? 1 : 0), 0); };
+  const secs = CATEGORY_TREE.filter(l1 => activeCats.includes(l1.slug));
+  let tiles, head;
+  if (secs.length) {
+    tiles = [].concat(...secs.map(l1 => l1.items.map(it => ({ slug: it.slug, code: it.code, name: it.name, n: count(categoryWithDescendants(it.slug)) }))));
+    head = 'Choose a sub-category to see the companies';
+  } else {
+    tiles = CATEGORY_TREE.map(l1 => ({ slug: l1.slug, code: l1.code, name: l1.name, n: count(categoryWithDescendants(l1.slug)), l1 }));
+    head = 'Choose a section, or search for a company, product or city';
+  }
+  tiles = tiles.filter(t => t.n > 0).sort((a, b) => b.n - a.n || a.name.localeCompare(b.name));
+  grid.innerHTML = `<div class="picker-head">${psEsc(head)}</div>` + tiles.map(t => `
+    <a class="landing-cat-tile" href="${urlFromRoute(hashWith({ cat: [t.slug] }))}" onclick="pickCategory(event,'${t.slug}')">
+      <div class="lct-code">${t.l1 ? secDot(t.l1) : ''}${t.code}</div>
+      <div class="lct-name">${psEsc(t.name)}</div>
+      <div class="lct-count">${t.n.toLocaleString('en-IN')} ${t.n === 1 ? 'company' : 'companies'}</div>
+    </a>`).join('');
+}
 function renderCards() {
   _stCache = new WeakMap();
   const list = applySort(filteredCompanies());
@@ -3778,7 +3822,7 @@ function renderCards() {
   renderActiveFilters();
   renderSavedSearches();
   renderInsights(list);
-  const cName = countryNameOf(activeCountries[0]);
+  const cName = countryNameOf(activeCountries[0] || defaultCountry());
   if (currentQ() || withinQ.trim()) USAGE.search(currentQ() || withinQ, activeCountries[0], list.length);
   const nn = document.getElementById('resultNoun'); if (nn) nn.textContent = (list.length === 1 ? 'company' : 'companies') + ' in ' + cName;
   const sb = document.getElementById('searchBox'); if (sb) sb.placeholder = 'Search in ' + cName + '…';
@@ -3790,6 +3834,11 @@ function renderCards() {
   // A different search or filter starts again from the first page.
   const key = currentRoute() + '|' + document.getElementById('searchBox').value;
   if (key !== cardListKey) { cardListKey = key; cardLimit = CARD_PAGE; }
+  // No full lists (decided 1 Dec 2026): cards appear only once the visitor has
+  // narrowed to a sub-category, a city, a company type or a typed search. A
+  // country alone shows the section tiles; a section shows its sub-categories.
+  if (list.length && !resultsNarrowed()) { renderPickerTiles(list); return; }
+  grid.classList.remove('picker');
   if (!list.length) { grid.innerHTML = ''; if (more) more.innerHTML = ''; renderEmptyState(); empty.style.display = 'block'; return; }
   empty.style.display = 'none';
   const active = activeCats.length ? new Set([].concat(...activeCats.map(categoryWithDescendants))) : null;
@@ -3799,7 +3848,7 @@ function renderCards() {
     const cats = active ? c.cats.slice().sort((x, y) => (active.has(y) ? 1 : 0) - (active.has(x) ? 1 : 0)) : c.cats;
     const tags = cats.slice(0, 3).map(s => {
       const l = categoryLabel(s);
-      return l ? `<span class="tag${active && active.has(s) ? ' hit' : ''}" title="${psEsc(l.code + ' ' + l.name)}"><b>${l.code}</b>${psEsc(l.name)}</span>` : '';
+      return l ? `<span class="tag${active && active.has(s) ? ' hit' : ''}" role="link" tabindex="0" title="${psEsc('Show ' + l.code + ' ' + l.name)}" onclick="pickCategory(event,'${s}')"><b>${l.code}</b>${psEsc(l.name)}</span>` : '';
     }).join('');
     const moreTag = c.cats.length > 3 ? `<span class="tag more" title="${c.cats.length - 3} more categories">+${c.cats.length - 3}</span>` : '';
     const loc = primaryLocation(c);
@@ -3841,7 +3890,7 @@ function toggleInsights() { insightsOpen = !insightsOpen; renderCards(); }
 function barRows(rows, total, onclick) {
   const max = Math.max(1, ...rows.map(r => r.n));
   return rows.map(r => `<button type="button" class="ins-row" onclick="${onclick(r)}">
-      <span class="ins-lbl">${r.label}</span>
+      <span class="ins-lbl" title="${String(r.label).replace(/<[^>]*>/g, '')}">${r.label}</span>
       <span class="ins-bar"><i style="width:${Math.max(3, Math.round(r.n / max * 100))}%"></i></span>
       <span class="ins-n">${r.n.toLocaleString('en-IN')}</span></button>`).join('');
 }
@@ -3856,7 +3905,6 @@ function renderInsights(list) {
   const topCats = tally(c => c.cats).slice(0, 6).map(([k, n]) => { const l = categoryLabel(k); return { label: psEsc(l ? l.name : k), n, k }; });
   const secs = CATEGORY_TREE.map(l1 => { const set = new Set(categoryWithDescendants(l1.slug)); return { label: secDot(l1) + psEsc(l1.name), n: list.reduce((a, c) => a + (c.cats.some(x => set.has(x)) ? 1 : 0), 0), k: l1.slug }; })
     .filter(x => x.n).sort((a, b) => b.n - a.n).slice(0, 6);
-  const sig = SIGNALS.map(g => ({ label: g.key + ' · ' + psEsc(g.label), n: list.filter(g.test).length, k: g.key })).filter(x => x.n);
   const blk = (t, rows, f) => rows.length ? `<div class="ins-card"><div class="ins-t">${t}</div>${barRows(rows, list.length, f)}</div>` : '';
   box.innerHTML = `<div class="ins-wrap"><div class="ins-head">Insights for these ${list.length.toLocaleString('en-IN')} companies <span>Click a bar to filter</span></div>
     <div class="ins-grid">
@@ -3865,7 +3913,6 @@ function renderInsights(list) {
       ${blk('Company types', (() => { const m = {}; list.forEach(c => companyTypes(c).forEach(k => { m[k] = (m[k] || 0) + 1; }));
         return COMPANY_TYPES.filter(([k]) => m[k]).map(([k, l]) => ({ label: l, n: m[k], k })).sort((a, b) => b.n - a.n); })(), r => `setType('${r.k}')`)}
       ${blk('Sections', secs, r => `selectCategory('${r.k}')`)}
-      ${blk('Verification', sig, () => `void 0`)}
     </div></div>`;
 }
 
@@ -3992,8 +4039,13 @@ const SAVED_SYNC = {
     if (!currentUser || !firebaseReady) { this.uid = null; this.ok = false; renderSavedSearches(); return; }
     if (this.uid === currentUser.uid) return;
     this.uid = currentUser.uid;
+    // 1 Dec 2026: the account copy is read at most every 12 hours per browser;
+    // in between this browser's copy is used (saves a read, usually a 404).
+    const stampKey = 'twi-saved-pulled-' + currentUser.uid;
+    try { const t = +localStorage.getItem(stampKey) || 0; if (Date.now() - t < 12 * 3600e3) { this.ok = true; renderSavedSearches(); return; } } catch (e) {}
     try {
       const d = await FS_REST.getDoc('userSaved', currentUser.uid);
+      try { localStorage.setItem(stampKey, String(Date.now())); } catch (e) {}
       const remote = (d && Array.isArray(d.items)) ? d.items.filter(x => x && x.name && x.hash) : [];
       const local = savedList();
       const seen = new Set(), merged = [];
@@ -4069,7 +4121,7 @@ function openCompare() {
     ${row('Country', c => psEsc(canonCountry(c.country) || c.country || ''))}
     ${row('City', c => psEsc(primaryLocation(c).city || ''))}
     ${row('Categories', c => c.cats.slice(0, 5).map(x => { const l = categoryLabel(x); return l ? psEsc(l.name) : ''; }).filter(Boolean).join('<br>'))}
-    ${row('Verification', c => SIGNALS.filter(g => g.test(c)).map(g => g.key + ' · ' + psEsc(g.label)).join('<br>'))}
+    ${row('Marks', c => SIGNALS.filter(g => g.test(c)).map(g => g.key).join(' '))}
   </tbody></table>`;
   document.getElementById('cmpModal').classList.add('open');
 }
@@ -4124,7 +4176,8 @@ function syncHeaderSearch() {
   const h = currentRoute();
   document.body.classList.toggle('on-landing', !h || h === '#' || h === '#/');
   const box = document.getElementById('hdrSearchBox');
-  if (box && typeof countryNameOf === 'function') box.placeholder = 'Search in ' + countryNameOf(activeCountries[0] || defaultCountry()) + '…';
+  const iso = /^#\/region\/india/.test(h) ? 'IN' : (activeCountries[0] || defaultCountry());
+  if (box && typeof countryNameOf === 'function') box.placeholder = 'Search in ' + countryNameOf(iso) + '…';
 }
 window.addEventListener('hashchange', () => setTimeout(syncHeaderSearch, 0));
 window.addEventListener('load', () => setTimeout(syncHeaderSearch, 0));
@@ -4164,7 +4217,7 @@ function renderLandingPage() {
   const pool = COMPANIES.filter(c => countryIso(c) === here.iso);
   const nCities = new Set(pool.map(c => companyCity(c).toLowerCase()).filter(Boolean)).size;
   const leafCount = allCategoryNodes().filter(n => cc[n.slug]).length;
-  const R = (cat) => buildFilterHash(cat ? [cat] : null, 'all', null, null, '', [here.iso], null, []);
+  const R = (cat) => urlFromRoute(buildFilterHash(cat ? [cat] : null, 'all', null, null, '', [here.iso], null, []));
   // Quick chips: the busiest categories in this country (not whole sections).
   const quick = allCategoryNodes().filter(n => !n.parent && cc[n.slug]).sort((a, b) => cc[b.slug] - cc[a.slug]).slice(0, 6);
   const sectionTiles = CATEGORY_TREE.map(l1 => ({ l1, n: cc[l1.slug] || 0 })).sort((a, b) => b.n - a.n);
@@ -4210,7 +4263,7 @@ function renderLandingPage() {
             <div class="lct-count">${n.toLocaleString()} ${n === 1 ? 'company' : 'companies'}</div>
           </a>`).join('')}
       </div>
-      <div class="ctry-links"><a href="${R(null)}">Browse all ${here.n.toLocaleString()} companies in ${psEsc(here.name)}</a>
+      <div class="ctry-links">
         <a href="/region/india">India statistics</a><a href="/region/international">International statistics</a></div>
 
       <div class="landing-cats-head">
@@ -5429,6 +5482,7 @@ document.addEventListener('click', e => {
 
 function handleRoute() {
   normalizeRouteUrl();
+  setTimeout(() => { try { syncHeaderSearch(); } catch (e) {} }, 0);   // path URLs fire no hashchange
   _lastRouteUrl = location.href;
   const hash = currentRoute();
   const m = hash.match(/^#\/company\/([a-z0-9-]+)$/);
@@ -6131,6 +6185,7 @@ function renderAdminPage() {
       <button class="btn-action ghost" onclick="findOrphanedCompanies()" title="Lists companies docs no longer in the published roster. Reads the whole companies collection once (~9,500 reads) — use sparingly">Find orphaned records</button>
       <button class="btn-action ghost" onclick="openBatchLogoModal()">Batch upload logos</button>
       <button class="btn-action ghost" onclick="relinkLogosFromStorage()" title="Repairs logos wiped by a re-seed — no re-upload needed">Relink logos from Storage</button>
+      <button class="btn-action ghost" onclick="setLogoCacheAll()" title="Sets a 7-day browser cache on every logo file in Storage (1 Dec 2026)">Set logo cache (7 days)</button>
       <button class="btn-action ghost" onclick="navRoute('#/')">Back to directory</button>
     </div>
     <div class="admin-log" id="adminLog"></div>
@@ -6670,7 +6725,7 @@ async function runBatchLogoUpload() {
     try {
       const ext = (r.file.name.split('.').pop() || 'png').toLowerCase();
       const ref = fbStorage.ref().child(`logos/${r.matchedSlug}.${ext}`);
-      const snap = await ref.put(r.file, { contentType: r.file.type });
+      const snap = await ref.put(r.file, { contentType: r.file.type, cacheControl: LOGO_CACHE });
       const url = await snap.ref.getDownloadURL();
       await FS_REST.setMerge('companies', r.matchedSlug, { logo: url, updatedAt: new Date() });
       const c = blCompany(r.matchedSlug);
@@ -7656,7 +7711,7 @@ async function uploadLogo() {
     status.textContent = 'Uploading…';
     const ext = (file.name.split('.').pop() || 'png').toLowerCase();
     const ref = fbStorage.ref().child(`logos/${editDraft.slug}.${ext}`);
-    const snap = await ref.put(file, { contentType: file.type });
+    const snap = await ref.put(file, { contentType: file.type, cacheControl: LOGO_CACHE });
     editDraft.logo = await snap.ref.getDownloadURL();
     renderCompanyEditor();
     document.getElementById('logoStatus').textContent = 'Uploaded — remember to Save.';
@@ -8430,6 +8485,32 @@ async function bulkApply(mode) {
 // The actual files were never touched — only the Firestore pointer to them.
 // This lists every file under logos/ in Storage and re-links each one back
 // to its company by filename (logos/<slug>.<ext>), with no re-upload needed.
+// Logo files are cached by browsers for 7 days (decided 1 Dec 2026). New uploads
+// carry it; this sets it on every file already under logos/ in Storage.
+const LOGO_CACHE = 'public, max-age=604800';
+async function setLogoCacheAll() {
+  if (!isAdminUser(currentUser)) { alert('Admin only.'); return; }
+  if (!fbStorage) { alert('Storage SDK not loaded.'); return; }
+  const log = document.getElementById('adminLog') || { textContent: '' };
+  const write = (msg) => { if (log.textContent !== undefined) { log.textContent += msg + '\n'; log.scrollTop = log.scrollHeight; } };
+  write('Listing logos/ in Storage…');
+  let items = [], page = await fbStorage.ref('logos').list({ maxResults: 1000 });
+  items = items.concat(page.items);
+  while (page.nextPageToken) { page = await fbStorage.ref('logos').list({ maxResults: 1000, pageToken: page.nextPageToken }); items = items.concat(page.items); }
+  write(items.length + ' files. Setting Cache-Control: ' + LOGO_CACHE);
+  let done = 0, skipped = 0, failed = 0;
+  for (let i = 0; i < items.length; i += 20) {
+    await Promise.all(items.slice(i, i + 20).map(async ref => {
+      try {
+        const m = await ref.getMetadata();
+        if (m.cacheControl === LOGO_CACHE) { skipped++; return; }
+        await ref.updateMetadata({ cacheControl: LOGO_CACHE }); done++;
+      } catch (e) { failed++; }
+    }));
+    if ((i / 20) % 25 === 0) write(`… ${Math.min(i + 20, items.length)} of ${items.length}`);
+  }
+  write(`Done — ${done} updated, ${skipped} already set, ${failed} failed.`);
+}
 async function relinkLogosFromStorage() {
   if (!isAdminUser(currentUser)) { alert('Admin only.'); return; }
   if (!fbStorage) { alert('Storage SDK not loaded.'); return; }
