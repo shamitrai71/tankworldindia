@@ -143,6 +143,18 @@ main{ flex:1; min-width:0; padding:20px 24px 60px; }
 .results-count{ font-family:var(--font-display); font-weight:600; font-size:15px; }
 .results-count b{ color:var(--blue); }
 .active-filters{ display:flex; gap:6px; flex-wrap:wrap; }
+.city-pills{ display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:-6px 0 16px; }
+.city-pills:empty{ display:none; }
+.cp-label{ font-size:11px; font-weight:600; letter-spacing:.06em; text-transform:uppercase; color:var(--ink-faint); margin-right:4px; }
+.city-pill{ display:inline-flex; align-items:center; gap:6px; font:inherit; font-size:13px; padding:4px 12px; border:1px solid var(--line); border-radius:999px; background:var(--paper-raised); color:inherit; cursor:pointer; }
+.city-pill b{ font-weight:500; font-size:12px; color:var(--ink-faint); }
+.city-pill:hover{ border-color:var(--line-blue); background:var(--blue-soft); }
+.city-pill.on{ background:var(--blue); border-color:var(--blue); color:#fff; }
+.city-pill.on b, .city-pill.on i{ color:#fff; font-style:normal; }
+.city-pill.more{ border-style:dashed; color:var(--blue); }
+.cp-find{ font:inherit; font-size:13px; padding:4px 10px; border:1px solid var(--line); border-radius:999px; min-width:0; width:160px; }
+.sheet-group.has-active > .sheet-head{ font-weight:600; }
+.sheet-hit{ padding:4px 12px 8px 40px; font-size:12px; color:var(--blue); cursor:pointer; }
 .filter-chip{
   display:inline-flex; align-items:center; gap:5px; padding:3px 8px 3px 10px;
   background:var(--rust-soft); border:1px solid var(--rust); border-radius:12px;
@@ -1228,9 +1240,9 @@ body.on-landing .hdr-search{ visibility:hidden; }
   body.on-landing .hdr-search{ display:none; }
   .sidebar.open::before{ content:''; position:fixed; inset:0; background:rgba(17,24,39,.45); z-index:140; }
   .sidebar.open .sidebar-body{ position:fixed; left:0; right:0; bottom:0; z-index:150; margin:0; max-height:82vh; overflow-y:auto;
-    background:var(--paper-raised, #fff); border-radius:16px 16px 0 0; padding:16px 16px 0; box-shadow:0 -12px 30px rgba(17,24,39,.2); }
+    background:var(--paper-raised); border-radius:16px 16px 0 0; padding:16px 16px 0; box-shadow:0 -12px 30px rgba(17,24,39,.2); }
   .sheet-foot{ display:block; position:sticky; bottom:0; margin:12px -16px 0; padding:10px 16px calc(10px + env(safe-area-inset-bottom, 0px));
-    background:var(--paper-raised, #fff); border-top:1px solid var(--line); }
+    background:var(--paper-raised); border-top:1px solid var(--line); }
   .sheet-foot button{ width:100%; padding:12px; border:0; border-radius:10px; background:var(--blue); color:#fff; font-size:15px; font-weight:600; }
   body.sheet-open{ overflow:hidden; }
 }
@@ -1381,7 +1393,6 @@ body.on-landing .hdr-search{ visibility:hidden; }
     <div class="region-filter" id="sectorFilter"></div>
     <div class="rf-label sheet-label">CATEGORY</div>
     <div id="sheetList"></div>
-    <div class="region-filter" id="cityFilter"></div>
     <div class="region-filter" id="typeFilter"></div>
     <button class="clear-filters" onclick="clearFilters()">Clear all filters</button>
     <div class="sheet-foot"><button type="button" onclick="toggleSidebar(false)">Show <span id="sheetCount">0</span> companies</button></div>
@@ -1406,6 +1417,7 @@ body.on-landing .hdr-search{ visibility:hidden; }
           <button type="button" id="viewListBtn" onclick="setCardView('list')" aria-pressed="false">List</button>
         </div>
       </div>
+      <div class="city-pills" id="cityFilter"></div>
       <div id="insightsPanel"></div>
       <div class="company-grid" id="companyGrid"></div>
       <div class="cards-more" id="cardsMore"></div>
@@ -3415,7 +3427,6 @@ function renderActiveFilters() {
   const chip = (k, t) => chips.push(`<span class="filter-chip">${t} <button type="button" aria-label="Remove filter" data-k="${psEsc(k)}" onclick="dropFilter(this.dataset.k)">×</button></span>`);
   activeCats.forEach(x => { const l = categoryLabel(x); if (l) chip('cat:' + x, psEsc(l.code + ' · ' + l.name)); });
   activeCountries.forEach(x => chips.push(`<span class="filter-chip chip-fixed" title="Results are shown one country at a time">${psEsc(countryNameOf(x))}</span>`));
-  if (activeCountries.length) activeCities.forEach(x => chip('city:' + x, psEsc(x)));
   activeTypes.forEach(k => chip('type:' + k, psEsc(COMPANY_TYPE_LABEL[k])));
   if (activeRegion !== 'all') chip('region', activeRegion === 'india' ? 'India' : 'International');
   if (activeDelivery) chip('delivery', psEsc(DELIVERY_LABEL[activeDelivery] || activeDelivery));
@@ -3479,6 +3490,8 @@ function setCity(name) {
   const next = has ? activeCities.filter(x => x.toLowerCase() !== name.toLowerCase()) : activeCities.concat(name);
   navRoute(hashWith({ city: next }));
 }
+// City pills (2 Dec 2026): above the results, under the filter chips, instead
+// of in the side panel. Top 10 by count; "+ N more" opens the rest with a find box.
 function renderCityFilter() {
   const el = document.getElementById('cityFilter'); if (!el) return;
   if (!activeCountries.length || !_cityCounts.length) { el.innerHTML = ''; return; }
@@ -3491,14 +3504,11 @@ function renderCityFilter() {
     shown = _cityCounts.slice(0, 10);
     _cityCounts.forEach(x => { if (on(x.name) && !shown.includes(x)) shown = shown.concat(x); });
   }
-  el.innerHTML = `<div class="rf-label">CITY</div>
-    ${cityFacetAll ? `<input type="search" id="ctFind" class="cf-find" placeholder="Find a city" value="${psEsc(cityFind)}" oninput="findCity(this.value)" aria-label="Find a city">` : ''}
-    <div class="cf-list">${shown.map(x => `
-      <button type="button" class="cf-row${on(x.name) ? ' active' : ''}" aria-pressed="${on(x.name)}" data-c="${psEsc(x.name)}" onclick="setCity(this.dataset.c)">
-        <span class="cf-box" aria-hidden="true">${on(x.name) ? '✓' : ''}</span>
-        <span class="cf-name">${psEsc(x.name)}</span><span class="rf-count">${x.n.toLocaleString('en-IN')}</span>
-      </button>`).join('') || '<div class="cf-none">No city by that name.</div>'}</div>
-    ${_cityCounts.length > 10 ? `<button type="button" class="cf-more" onclick="toggleCityFacet()">${cityFacetAll ? 'Show fewer' : 'Show all ' + _cityCounts.length + ' cities'}</button>` : ''}`;
+  const more = _cityCounts.length - Math.min(10, _cityCounts.length);
+  el.innerHTML = `<span class="cp-label">City</span>
+    ${shown.map(x => `<button type="button" class="city-pill${on(x.name) ? ' on' : ''}" aria-pressed="${on(x.name)}" data-c="${psEsc(x.name)}" onclick="setCity(this.dataset.c)">${on(x.name) ? '✓ ' : ''}${psEsc(x.name)}<b>${x.n.toLocaleString('en-IN')}</b>${on(x.name) ? '<i aria-hidden="true">×</i>' : ''}</button>`).join('') || '<span class="cf-none">No city by that name.</span>'}
+    ${more > 0 ? `<button type="button" class="city-pill more" onclick="toggleCityFacet()">${cityFacetAll ? 'Fewer cities' : '+ ' + more + ' more'}</button>` : ''}
+    ${cityFacetAll ? `<input type="search" id="ctFind" class="cp-find" placeholder="Find a city" value="${psEsc(cityFind)}" oninput="findCity(this.value)" aria-label="Find a city">` : ''}`;
 }
 // slug → [parent slug, section slug], for the category counts.
 let _catUp = null;
@@ -5637,11 +5647,19 @@ function handleRoute() {
     document.querySelectorAll('.sheet-item').forEach(el => {
       el.classList.toggle('active', activeCats.includes(el.dataset.slug));
     });
-    // Open every sheet group that holds a ticked category, so the ticks show.
+    // The section holding the active category collapses after each choice
+    // (2 Dec 2026): its head is marked and names the choice; the caret still
+    // opens it by hand.
+    document.querySelectorAll('#sheetList .sheet-group').forEach(g => {
+      g.classList.remove('open', 'has-active');
+      const old = g.querySelector('.sheet-hit'); if (old) old.remove();
+    });
     activeCats.forEach(x => {
-      const activeEl = document.querySelector('.sheet-item[data-slug="' + x + '"]');
-      const group = activeEl && activeEl.closest('.sheet-group');
-      if (group) group.classList.add('open');
+      const group = document.querySelector('.sheet-group[data-l1="' + x + '"]') || (document.querySelector('.sheet-item[data-slug="' + x + '"]') || { closest: () => null }).closest('.sheet-group');
+      if (!group) return;
+      group.classList.add('has-active');
+      const l = categoryLabel(x);
+      if (l && group.dataset.l1 !== x) group.querySelector('.sheet-head').insertAdjacentHTML('afterend', `<div class="sheet-hit" onclick="toggleSheet('${group.dataset.l1}')">${psEsc(l.code + ' ' + l.name)}</div>`);
     });
 
     renderBreadcrumb();
@@ -6222,7 +6240,7 @@ function renderAdminPage() {
       <button class="btn-action ghost" onclick="openBatchLogoModal()">Batch upload logos</button>
       <button class="btn-action ghost" onclick="relinkLogosFromStorage()" title="Repairs logos wiped by a re-seed — no re-upload needed">Relink logos from Storage</button>
       <button class="btn-action ghost" onclick="setLogoCacheAll()" title="Sets a 7-day browser cache on every logo file in Storage (1 Dec 2026)">Set logo cache (7 days)</button>
-      <button class="btn-action ghost" onclick="shrinkLogosAll()" title="Replaces each logo file with a 192 px WebP thumbnail, keeping its link; originals copied to logos-original/">Make logo thumbnails</button>
+      <button class="btn-action ghost" onclick="shrinkLogosAll()" title="Replaces each logo file with a 192 px WebP thumbnail, keeping its link, and sets the 7-day cache; originals kept as logos/<name>.orig.<ext>">Make logo thumbnails</button>
       <button class="btn-action ghost" onclick="navRoute('#/')">Back to directory</button>
     </div>
     <div class="admin-log" id="adminLog"></div>
@@ -8544,42 +8562,52 @@ async function logoForUpload(file) {
   try { const b = await shrinkLogo(file); if (b.size < file.size) return { blob: b, type: 'image/webp', ext: 'webp' }; } catch (e) {}
   return { blob: file, type: file.type, ext: ext0 };
 }
-// Existing logos: each file is replaced in place by its thumbnail, keeping its
-// download token so every stored logo link keeps working; the original is
-// copied to logos-original/ first, and put back if the link stops loading.
-// Needs CORS on the bucket for this site (cors.json, set once with gsutil).
-async function shrinkLogosAll() {
+// Existing logos (tested live 2 Dec 2026): each file is overwritten in place by
+// its thumbnail. An overwrite keeps the file's download token, so every stored
+// logo link keeps working (the client may not set the token itself). The
+// original is first saved beside it as logos/<name>.orig.<ext> (the storage
+// rules allow writes only under logos/), and is put back if the link stops
+// loading. Files that are skipped (SVG, under 12 KB) still get the 7-day cache.
+// Reading the files needs CORS on the bucket (cors.json, set 2 Dec 2026).
+const LOGO_RUN = { running: false, done: 0, cached: 0, skipped: 0, failed: 0, before: 0, after: 0, of: 0, errors: [] };
+async function shrinkLogosAll(opts = {}) {
   if (!isAdminUser(currentUser)) { alert('Admin only.'); return; }
   if (!fbStorage) { alert('Storage SDK not loaded.'); return; }
-  const list = COMPANIES.filter(c => c.logo && /firebasestorage\.googleapis\.com\/v0\/b\/[^/]+\/o\/logos%2F/.test(c.logo));
-  if (!confirm(`Make thumbnails for up to ${list.length} logos? Files under 12 KB and SVGs are skipped; each original is copied to logos-original/ first.`)) return;
+  if (LOGO_RUN.running) { alert('Already running.'); return; }
+  const seen = new Set();
+  const list = COMPANIES.filter(c => c.logo && /firebasestorage\.googleapis\.com\/v0\/b\/[^/]+\/o\/logos%2F/.test(c.logo))
+    .filter(c => { const k = c.logo.split('?')[0]; if (seen.has(k)) return false; seen.add(k); return true; });
+  if (!opts.skipConfirm && !confirm(`Make thumbnails for ${list.length} logo files? SVGs and files under 12 KB are kept but get the 7-day cache; each original is saved as logos/<name>.orig.<ext> first.`)) return;
   const log = document.getElementById('adminLog') || { textContent: '' };
   const write = (msg) => { if (log.textContent !== undefined) { log.textContent += msg + '\n'; log.scrollTop = log.scrollHeight; } };
   const loads = url => new Promise(ok => { const im = new Image(); im.onload = () => ok(im.naturalWidth > 0); im.onerror = () => ok(false); im.src = url + (url.includes('?') ? '&' : '?') + 'chk=' + Date.now(); });
-  let done = 0, skipped = 0, failed = 0, before = 0, after = 0;
+  Object.assign(LOGO_RUN, { running: true, done: 0, cached: 0, skipped: 0, failed: 0, before: 0, after: 0, of: list.length, errors: [] });
+  const R = LOGO_RUN;
   for (let i = 0; i < list.length; i += 8) {
     await Promise.all(list.slice(i, i + 8).map(async c => {
       try {
-        const u = new URL(c.logo), path = decodeURIComponent(u.pathname.split('/o/')[1]), token = u.searchParams.get('token');
-        if (!token) { skipped++; return; }
+        const path = decodeURIComponent(new URL(c.logo).pathname.split('/o/')[1]);
         const ref = fbStorage.ref(path), m = await ref.getMetadata();
-        if (/svg/.test(m.contentType || '') || m.size < 12 * 1024 || (m.customMetadata && m.customMetadata.twiThumb)) { skipped++; return; }
-        const orig = await ref.getBlob();
+        if (m.customMetadata && m.customMetadata.twiThumb) { R.skipped++; return; }
+        const keep = async () => { if (m.cacheControl !== LOGO_CACHE) { await ref.updateMetadata({ cacheControl: LOGO_CACHE }); R.cached++; } else R.skipped++; };
+        if (/svg/.test(m.contentType || '') || m.size < 12 * 1024) { await keep(); return; }
+        const orig = await (await fetch(c.logo, { cache: 'no-store' })).blob();
         const small = await shrinkLogo(orig);
-        if (small.size > orig.size * 0.8) { skipped++; return; }
-        try { await fbStorage.ref('logos-original/' + path.split('/').pop()).put(orig, { contentType: m.contentType }); }
-        catch (e) { write(`⚠ ${c.slug}: original not copied (${e.code || e.message}); skipped`); skipped++; return; }
-        await ref.put(small, { contentType: 'image/webp', cacheControl: LOGO_CACHE, customMetadata: { firebaseStorageDownloadTokens: token, twiThumb: '1' } });
+        if (small.size > orig.size * 0.8) { await keep(); return; }
+        await fbStorage.ref(path.replace(/(\.\w+)?$/, '.orig$1')).put(orig, { contentType: m.contentType });
+        await ref.put(small, { contentType: 'image/webp', cacheControl: LOGO_CACHE, customMetadata: { twiThumb: '1' } });
         if (!(await loads(c.logo))) {
-          await ref.put(orig, { contentType: m.contentType, cacheControl: LOGO_CACHE, customMetadata: { firebaseStorageDownloadTokens: token } });
-          write(`✗ ${c.slug}: link did not load after the change; original put back`); failed++; return;
+          await ref.put(orig, { contentType: m.contentType, cacheControl: LOGO_CACHE });
+          R.failed++; R.errors.push(c.slug + ': link did not load, original put back'); return;
         }
-        done++; before += orig.size; after += small.size;
-      } catch (e) { failed++; if (failed <= 10) write(`✗ ${c.slug}: ${e.code || e.message}`); }
+        R.done++; R.before += orig.size; R.after += small.size;
+      } catch (e) { R.failed++; R.errors.push(c.slug + ': ' + (e.code || e.message)); }
     }));
     if ((i / 8) % 50 === 0) write(`… ${Math.min(i + 8, list.length)} of ${list.length}`);
   }
-  write(`Done — ${done} made smaller (${Math.round(before / 1024)} KB → ${Math.round(after / 1024)} KB), ${skipped} skipped, ${failed} failed.`);
+  R.running = false;
+  write(`Done — ${R.done} made smaller (${Math.round(R.before / 1024)} KB → ${Math.round(R.after / 1024)} KB), ${R.cached} given the 7-day cache only, ${R.skipped} already done, ${R.failed} failed.`);
+  R.errors.slice(0, 20).forEach(x => write('✗ ' + x));
 }
 async function setLogoCacheAll() {
   if (!isAdminUser(currentUser)) { alert('Admin only.'); return; }
