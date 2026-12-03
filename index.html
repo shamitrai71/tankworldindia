@@ -2721,16 +2721,29 @@ async function publishRoster(roster, sourceName, opts = {}) {
     if (restore) { revived.forEach(e => { e._skip = true; }); restored = revived.map(e => e._docId); }
   }
   let editsRenamed = 0;
+  // An edit that changes nothing in this file is already part of it; Publish
+  // offers to delete those afterwards so later publishes read fewer edits
+  // (1 Dec 2026). From 2 Dec 2026 this also covers edits filed under an old
+  // slug (renamed companies) and edits for companies no longer in the file.
+  // Deletions of companies that are in neither the file nor a rename are
+  // offered separately (staleDeletes); other deletions are always kept.
+  const redundant = [], staleDeletes = [];
   for (const e of edits) {
     if (slugs.has(e._docId)) continue;
     const t = follow(e._docId);
-    if (t !== e._docId && bySlug.has(t)) { if (!e._deleted) { rosterApplyEdit(out, bySlug, t, e); editsRenamed++; } }
-    else rosterApplyEdit(out, bySlug, e._docId, e);
+    if (t !== e._docId && bySlug.has(t)) {
+      if (!e._deleted) {
+        const before = JSON.stringify(bySlug.get(t));
+        rosterApplyEdit(out, bySlug, t, e); editsRenamed++;
+        if (JSON.stringify(bySlug.get(t)) === before) redundant.push(e._docId);
+      }
+    } else {
+      const had = bySlug.has(e._docId);
+      rosterApplyEdit(out, bySlug, e._docId, e);
+      if (e._deleted) { if (!had) staleDeletes.push(e._docId); }
+      else if (!had && !bySlug.has(e._docId)) redundant.push(e._docId);   // no company to apply it to
+    }
   }
-  // An edit that changes nothing in this file is already part of it; Publish
-  // offers to delete those afterwards so later publishes read fewer edits
-  // (1 Dec 2026). Deletions are always kept.
-  const redundant = [];
   for (const e of edits) if (slugs.has(e._docId) && !e._skip) {
     const before = JSON.stringify(bySlug.get(e._docId) || null);
     rosterApplyEdit(out, bySlug, e._docId, e);
@@ -2787,13 +2800,15 @@ async function publishRoster(roster, sourceName, opts = {}) {
     catch (e) { say(`⚠ ${slug}: old deletion not cleared (${e.message})`); }
   }
   if (lost.length) say(`⚠ Not in the new file but had owner/profile data: ${lost.map(p => p.slug).join(', ')}`);
-  if (redundant.length && !opts.skipConfirm && confirm(`${redundant.length} in-app edit(s) changed nothing in this file — it already holds them.\n\nDelete those edit documents now? Later publishes then read fewer documents. Deleted companies' records are kept.`)) {
+  const dropEdits = async (ids, what) => {
     let n = 0;
-    for (let i = 0; i < redundant.length; i += 20) {
-      await Promise.all(redundant.slice(i, i + 20).map(async id => { try { await FS_REST.deleteDoc(ROSTER.EDITS, id); n++; } catch (e) {} }));
+    for (let i = 0; i < ids.length; i += 20) {
+      await Promise.all(ids.slice(i, i + 20).map(async id => { try { await FS_REST.deleteDoc(ROSTER.EDITS, id); n++; } catch (e) {} }));
     }
-    say(`✓ ${n} edit(s) already in the file deleted`);
-  }
+    say(`✓ ${n} ${what} deleted`);
+  };
+  if (redundant.length && !opts.skipConfirm && confirm(`${redundant.length} in-app edit(s) changed nothing in this file — it already holds them, or the company is no longer in it.\n\nDelete those edit documents now? Later publishes then read fewer documents.`)) await dropEdits(redundant, 'edit(s) already in the file or for companies no longer in it');
+  if (staleDeletes.length && !opts.skipConfirm && confirm(`${staleDeletes.length} in-app deletion record(s) are for companies that are not in this file either.\n\nDelete those records too? Keep them (Cancel) if an older roster file that still lists those companies might be published again.`)) await dropEdits(staleDeletes, 'old deletion record(s)');
   await CompanyStore.load();
   return { version, count: out.length, parts: nParts, carried, edits: edits.length, lost: lost.map(p => p.slug) };
 }
@@ -6240,12 +6255,14 @@ function renderAdminPage() {
       <button class="btn-action ghost" onclick="openBatchLogoModal()">Batch upload logos</button>
       <button class="btn-action ghost" onclick="relinkLogosFromStorage()" title="Repairs logos wiped by a re-seed — no re-upload needed">Relink logos from Storage</button>
       <button class="btn-action ghost" onclick="setLogoCacheAll()" title="Sets a 7-day browser cache on every logo file in Storage (1 Dec 2026)">Set logo cache (7 days)</button>
+      <button class="btn-action ghost" onclick="scanLogoStorage()" title="Lists logo backups and logo files no company uses, with their sizes; deletes only after you confirm">Clean up logo storage</button>
       <button class="btn-action ghost" onclick="shrinkLogosAll()" title="Replaces each logo file with a 192 px WebP thumbnail, keeping its link, and sets the 7-day cache; originals kept as logos/<name>.orig.<ext>">Make logo thumbnails</button>
       <button class="btn-action ghost" onclick="navRoute('#/')">Back to directory</button>
     </div>
     <div class="admin-log" id="adminLog"></div>
     <div id="leakWrap"></div>
     <div id="orphanWrap"></div>
+    <div id="logoCleanWrap"></div>
     <div id="missingWrap"></div>
     <div class="admin-note">
       Writes go through the Firestore REST API with your ID token. If a write is
@@ -8631,6 +8648,58 @@ async function setLogoCacheAll() {
     if ((i / 20) % 25 === 0) write(`… ${Math.min(i + 20, items.length)} of ${items.length}`);
   }
   write(`Done — ${done} updated, ${skipped} already set, ${failed} failed.`);
+}
+// Logo storage clean-up (2 Dec 2026). Lists logos/ and sorts the files into
+// (a) backups logos/<name>.orig.<ext> whose thumbnail is live, and (b) files
+// no company in the loaded roster (with in-app edits) points to. Nothing is
+// deleted until the admin confirms each group. Other T3 apps do not link to
+// this bucket (checked 2 Dec 2026), so the roster is the only user of logos/.
+let _logoClean = null;
+async function scanLogoStorage() {
+  if (!isAdminUser(currentUser)) { alert('Admin only.'); return; }
+  if (!fbStorage) { alert('Storage SDK not loaded.'); return; }
+  if (COMPANIES.length < 1000) { alert('The roster is not fully loaded yet; try again in a moment.'); return; }
+  const wrap = document.getElementById('logoCleanWrap');
+  const say = h => { if (wrap) wrap.innerHTML = h; };
+  say('<div class="admin-note">Listing logos/ in Storage…</div>');
+  let items = [], page = await fbStorage.ref('logos').list({ maxResults: 1000 });
+  items = items.concat(page.items);
+  while (page.nextPageToken) { page = await fbStorage.ref('logos').list({ maxResults: 1000, pageToken: page.nextPageToken }); items = items.concat(page.items); }
+  const used = new Set();
+  COMPANIES.forEach(c => { if (c.logo && c.logo.includes('/o/logos%2F')) { try { used.add(decodeURIComponent(new URL(c.logo).pathname.split('/o/')[1])); } catch (e) {} } });
+  const all = new Set(items.map(r => r.fullPath));
+  const isOrig = p => /\.orig(\.\w+)?$/.test(p);
+  const backups = items.filter(r => isOrig(r.fullPath) && used.has(r.fullPath.replace(/\.orig(\.\w+)?$/, '$1')));
+  const unused = items.filter(r => !used.has(r.fullPath) && !backups.includes(r));
+  const missing = [...used].filter(p => !all.has(p));
+  say(`<div class="admin-note">Reading the size of ${backups.length + unused.length} file(s)…</div>`);
+  const size = async list => { let b = 0; for (let i = 0; i < list.length; i += 25) { const ms = await Promise.all(list.slice(i, i + 25).map(r => r.getMetadata().catch(() => ({ size: 0 })))); ms.forEach(m => { b += +m.size || 0; }); } return b; };
+  const bB = await size(backups), uB = await size(unused);
+  _logoClean = { backups, unused };
+  const mb = b => (b / 1048576).toFixed(1) + ' MB';
+  say(`<div class="admin-note">
+      <b>${items.length.toLocaleString('en-IN')} files in logos/</b>; ${used.size.toLocaleString('en-IN')} are used by companies in the roster.<br>
+      Backups of thumbnailed logos: <b>${backups.length.toLocaleString('en-IN')}</b> (${mb(bB)})
+      ${backups.length ? `<button class="btn-action ghost" onclick="deleteLogoFiles('backups')">Delete backups</button>` : ''}<br>
+      Files no company uses: <b>${unused.length.toLocaleString('en-IN')}</b> (${mb(uB)})
+      ${unused.length ? `<button class="btn-action ghost" onclick="deleteLogoFiles('unused')">Delete unused files</button>` : ''}
+      ${unused.length ? `<details><summary>Show the unused files</summary><div style="max-height:220px;overflow:auto;font-size:12px">${unused.map(r => psEsc(r.name)).join('<br>')}</div></details>` : ''}
+      ${missing.length ? `<br>⚠ ${missing.length} compan${missing.length === 1 ? 'y points' : 'ies point'} to a logo file that is not in Storage: ${missing.slice(0, 10).map(psEsc).join(', ')}${missing.length > 10 ? '…' : ''}` : ''}
+    </div>`);
+}
+async function deleteLogoFiles(kind) {
+  if (!_logoClean || !_logoClean[kind]) return;
+  const list = _logoClean[kind];
+  const what = kind === 'backups' ? 'backup copies of logos that now have thumbnails' : 'logo files that no company in the roster uses';
+  if (!confirm(`Permanently delete ${list.length} ${what}?\n\nThis cannot be undone.`)) return;
+  const wrap = document.getElementById('logoCleanWrap');
+  let n = 0, failed = 0;
+  for (let i = 0; i < list.length; i += 20) {
+    await Promise.all(list.slice(i, i + 20).map(async r => { try { await r.delete(); n++; } catch (e) { failed++; } }));
+    if (wrap) wrap.innerHTML = `<div class="admin-note">Deleting… ${n + failed} of ${list.length}</div>`;
+  }
+  _logoClean[kind] = [];
+  if (wrap) wrap.innerHTML = `<div class="admin-note">✓ ${n} file(s) deleted${failed ? `, ${failed} failed` : ''}. Scan again to check.</div>`;
 }
 async function relinkLogosFromStorage() {
   if (!isAdminUser(currentUser)) { alert('Admin only.'); return; }
