@@ -280,6 +280,8 @@ main{ flex:1; min-width:0; padding:20px 24px 60px; }
 }
 .lit.lit:active{ transform:none; box-shadow:inset 0 2px 3px rgba(17,24,39,.14), 0 1px 0 rgba(17,24,39,.08); }
 @media (prefers-reduced-motion:reduce){ .lit.lit:hover{ transform:none; } }
+.company-grid.as-list .lit.lit.lit{ background-image:none; box-shadow:none; transform:none; }
+.company-grid.as-list .lit.lit.lit:hover{ background:var(--paper); box-shadow:none; transform:none; }
 
 /* ── Section page (category infographics + sub-cat tiles) ───────────── */
 .sticky-back-btn{
@@ -1074,6 +1076,30 @@ header{ padding:10px 24px; border-bottom:1px solid var(--line); }
 .company-grid.as-list .company-card:hover{ background:var(--paper); box-shadow:none; }
 .company-grid.as-list .company-card.tier-card{ border-top:0; border-left:3px solid var(--t-line); }
 .company-grid.as-list .tier-stamp{ display:none; }
+
+/* ── Champion / Featured / Sponsored cards: no tier colours, soft pulse glow ──
+   The tier shows in the small label (and the Champion crown), not in a tinted
+   card. Every tier shares one calm blue pulse. List rows stay flat. ────────── */
+@keyframes tier-breathe{
+  0%,100%{ box-shadow:inset 0 1px 0 #FFFFFF, 0 1px 0 rgba(17,24,39,.10), 0 3px 6px -2px rgba(17,24,39,.12), 0 0 0 1px var(--blue), 0 0 6px 1px color-mix(in srgb,var(--blue) 25%,transparent); }
+  50%{    box-shadow:inset 0 1px 0 #FFFFFF, 0 1px 0 rgba(17,24,39,.10), 0 3px 6px -2px rgba(17,24,39,.12), 0 0 0 1px var(--blue), 0 0 18px 4px color-mix(in srgb,var(--blue) 50%,transparent); }
+}
+:is(.company-card,.spotlight-tile).tier-card.tier-card{
+  background-color:var(--paper-raised);
+  background-image:linear-gradient(to bottom,#FFFFFF,#EEF2F8);
+  background-size:auto; background-position:0 0;
+  outline:none; border:1px solid var(--blue);
+  animation:tier-breathe 2.6s ease-in-out infinite;
+}
+:is(.company-card,.spotlight-tile).tier-card.tier-card:hover{ background-position:0 0; transform:translateY(-1px); }
+:is(.company-card,.spotlight-tile) .tier-stamp{ background:var(--paper); color:var(--ink-muted); border-color:var(--line); }
+.tier-card .st-logo, .tier-card .card-logo img{ border-color:var(--line); }
+.em-mark.tier-mark{ color:var(--ink-faint); }
+.company-grid.as-list .company-card.tier-card.tier-card{ animation:none; box-shadow:none; background-image:none; border:0; border-bottom:1px solid var(--line); border-left:3px solid var(--blue); transform:none; }
+@media (prefers-reduced-motion:reduce){
+  :is(.company-card,.spotlight-tile).tier-card.tier-card{ animation:none; }
+  :is(.company-card,.spotlight-tile).tier-card.tier-card:hover{ transform:none; }
+}
 .company-grid.as-list .card-header{ flex:1 1 46%; min-width:0; align-items:center; }
 .company-grid.as-list .card-logo{ width:30px; height:30px; border-radius:7px; }
 .company-grid.as-list .card-logo .cp-logo-fallback{ font-size:12px; }
@@ -3880,7 +3906,7 @@ function renderPickerTiles(list) {
   }
   tiles = tiles.filter(t => t.n > 0).sort((a, b) => b.n - a.n || a.name.localeCompare(b.name));
   grid.innerHTML = `<div class="picker-head">${psEsc(head)}</div>` + tiles.map(t => `
-    <a class="landing-cat-tile" href="${urlFromRoute(hashWith({ cat: [t.slug] }))}" onclick="pickCategory(event,'${t.slug}')">
+    <a class="landing-cat-tile lit" style="--lit-c:${t.l1 ? l1Color(t.l1) : 'var(--blue)'};" href="${urlFromRoute(hashWith({ cat: [t.slug] }))}" onclick="pickCategory(event,'${t.slug}')">
       <div class="lct-code">${t.l1 ? secDot(t.l1) : ''}${t.code}</div>
       <div class="lct-name">${psEsc(t.name)}</div>
       <div class="lct-count">${t.n.toLocaleString('en-IN')} ${t.n === 1 ? 'company' : 'companies'}</div>
@@ -3932,7 +3958,7 @@ function renderCards() {
     const cleanCountry = canonCountry(c.country) || c.country || '';
     const locText = loc.city ? `${loc.city}, ${cleanCountry}` : cleanCountry;
     return `
-      <a class="company-card${tierOf(c) ? ' tier-card tier-' + tierOf(c) : ''}" href="/company/${c.slug}">
+      <a class="company-card${tierOf(c) ? ' tier-card tier-' + tierOf(c) : ' lit'}" href="/company/${c.slug}">
         ${tierStampHtml(tierOf(c))}
         <button type="button" class="cmp-btn${compareSet.includes(c.slug) ? ' on' : ''}" data-s="${c.slug}" title="Add to compare" aria-label="Add to compare" onclick="toggleCompare(event,'${c.slug}')">${compareSet.includes(c.slug) ? '✓' : '+'}</button>
         <div class="card-header">
@@ -4331,7 +4357,7 @@ function renderLandingPage() {
           <span><b>${all.length}</b> countries in the directory</span>
         </div>
         ${quick.length ? `<div class="quick-chips"><span>Popular in ${psEsc(here.name)}:</span>${quick.map(n =>
-          `<a href="${R(n.slug)}"><b>${n.code}</b> ${psEsc(n.name)}</a>`).join('')}</div>` : ''}
+          `<a class="lit" href="${R(n.slug)}"><b>${n.code}</b> ${psEsc(n.name)}</a>`).join('')}</div>` : ''}
       </div>
 
       ${types.length || cities.length ? `<div class="glance-strip">
@@ -4521,7 +4547,7 @@ function renderSectionPage(sectionSlug) {
       </div>
       <div class="landing-cat-grid">
         ${subTiles.map(({ it, n }) => `
-          <a href="/section/${l1.slug}/${it.slug}" class="landing-cat-tile" ${n === 0 ? 'style="opacity:.4;pointer-events:none;"' : ''}>
+          <a href="/section/${l1.slug}/${it.slug}" class="landing-cat-tile lit" style="--lit-c:${l1Color(l1)};${n === 0 ? 'opacity:.4;pointer-events:none;' : ''}">
             <div class="lct-code">${it.code}</div>
             <div class="lct-name">${it.name}</div>
             <div class="lct-count">${n.toLocaleString()} ${n === 1 ? 'company' : 'companies'}</div>
