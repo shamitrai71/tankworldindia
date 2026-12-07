@@ -253,6 +253,34 @@ main{ flex:1; min-width:0; padding:20px 24px 60px; }
 .lct-name{ font-family:var(--font-display); font-weight:600; font-size:14.5px; line-height:1.3; margin-bottom:10px; min-height:38px; }
 .lct-count{ font-family:var(--font-mono); font-size:11px; color:var(--ink-faint); }
 
+/* ── Lit cards (landing page): light top edge, dark line then shadow,
+      glow in the card's own colour (--lit-c, default blue), soft top-to-bottom
+      gradient. Used on company types, top cities, the section tiles and
+      the country tiles. ─────────────────────────────────────────────── */
+.lit.lit{
+  --lit-c:var(--blue);
+  background-color:var(--paper-raised);
+  background-image:linear-gradient(to bottom,#FFFFFF,#EEF2F8);
+  border-bottom-color:rgba(17,24,39,.16);
+  box-shadow:
+    inset 0 1px 0 #FFFFFF,
+    0 1px 0 rgba(17,24,39,.10),
+    0 3px 6px -2px rgba(17,24,39,.12),
+    0 6px 14px -6px color-mix(in srgb,var(--lit-c) 40%,transparent);
+  transition:box-shadow .18s ease, transform .15s ease, border-color .18s ease;
+}
+.lit.lit:hover{
+  transform:translateY(-1px);
+  border-color:color-mix(in srgb,var(--lit-c) 55%,var(--line));
+  box-shadow:
+    inset 0 1px 0 #FFFFFF,
+    0 1px 0 rgba(17,24,39,.10),
+    0 4px 8px -2px rgba(17,24,39,.14),
+    0 8px 20px -6px color-mix(in srgb,var(--lit-c) 60%,transparent);
+}
+.lit.lit:active{ transform:none; box-shadow:inset 0 2px 3px rgba(17,24,39,.14), 0 1px 0 rgba(17,24,39,.08); }
+@media (prefers-reduced-motion:reduce){ .lit.lit:hover{ transform:none; } }
+
 /* ── Section page (category infographics + sub-cat tiles) ───────────── */
 .sticky-back-btn{
   display:inline-flex; align-items:center; gap:6px; position:sticky; top:12px; z-index:5;
@@ -4278,7 +4306,7 @@ function renderLandingPage() {
   const RC = nm => urlFromRoute(buildFilterHash(null, 'all', null, null, '', [here.iso], null, [nm]));
   const ctry = all.slice().sort((x, y) => (y.iso === 'IN') - (x.iso === 'IN'));
   const opts = all.slice().sort((a, b) => (b.iso === 'IN') - (a.iso === 'IN') || a.name.localeCompare(b.name));
-  const ctryTile = x => `<a class="ctry-tile${x.iso === 'IN' ? ' ctry-home' : ''}${x.iso === here.iso ? ' ctry-on' : ''}" href="${urlFromRoute(buildFilterHash(null, 'all', null, null, '', [x.iso], null, []))}">
+  const ctryTile = x => `<a class="ctry-tile lit${x.iso === 'IN' ? ' ctry-home' : ''}${x.iso === here.iso ? ' ctry-on' : ''}" href="${urlFromRoute(buildFilterHash(null, 'all', null, null, '', [x.iso], null, []))}">
       <img src="https://flagcdn.com/40x30/${x.iso.toLowerCase()}.png" width="32" height="24" alt="" loading="lazy" onerror="this.remove()">
       <span class="ct-name">${psEsc(x.name)}</span><span class="ct-n">${x.n.toLocaleString()}</span></a>`;
   el.innerHTML = `
@@ -4308,9 +4336,9 @@ function renderLandingPage() {
 
       ${types.length || cities.length ? `<div class="glance-strip">
         ${types.length ? `<div class="gs-card"><div class="gs-t">Company types in ${psEsc(here.name)}</div><div class="gs-list">${types.map(t =>
-          `<a href="${RT(t.k)}"><span>${psEsc(t.l)}</span><b>${t.n.toLocaleString('en-IN')}</b></a>`).join('')}</div></div>` : ''}
+          `<a class="lit" href="${RT(t.k)}"><span>${psEsc(t.l)}</span><b>${t.n.toLocaleString('en-IN')}</b></a>`).join('')}</div></div>` : ''}
         ${cities.length ? `<div class="gs-card"><div class="gs-t">Top cities in ${psEsc(here.name)}</div><div class="gs-list">${cities.map(x =>
-          `<a href="${RC(x.nm)}"><span>${psEsc(x.nm)}</span><b>${x.n.toLocaleString('en-IN')}</b></a>`).join('')}</div></div>` : ''}
+          `<a class="lit" href="${RC(x.nm)}"><span>${psEsc(x.nm)}</span><b>${x.n.toLocaleString('en-IN')}</b></a>`).join('')}</div></div>` : ''}
       </div>` : ''}
 
       <div class="landing-cats-head">
@@ -4319,7 +4347,7 @@ function renderLandingPage() {
       </div>
       <div class="landing-cat-grid">
         ${sectionTiles.map(({ l1, n }) => `
-          <a href="${R(l1.slug)}" class="landing-cat-tile" ${n === 0 ? 'style="opacity:.4;pointer-events:none;"' : ''}>
+          <a href="${R(l1.slug)}" class="landing-cat-tile lit" style="--lit-c:${l1Color(l1)};${n === 0 ? 'opacity:.4;pointer-events:none;' : ''}">
             <div class="lct-code">${secDot(l1)}${l1.code}</div>
             <div class="lct-name">${l1.name}</div>
             <div class="lct-count">${n.toLocaleString()} ${n === 1 ? 'company' : 'companies'}</div>
@@ -4334,7 +4362,7 @@ function renderLandingPage() {
       </div>
       <div class="ctry-grid">${ctry.slice(0, 12).map(ctryTile).join('')}</div>
       ${ctry.length > 12 ? `<div class="ctry-grid ctry-more" id="ctryMore" style="display:none;">${ctry.slice(12).map(ctryTile).join('')}</div>
-      <button type="button" class="ctry-toggle" id="ctryToggle" onclick="var m=document.getElementById('ctryMore');var o=m.style.display==='none';m.style.display=o?'grid':'none';this.textContent=o?'Show fewer countries':'Show all ${ctry.length} countries';">Show all ${ctry.length} countries</button>` : ''}
+      <button type="button" class="ctry-toggle lit" id="ctryToggle" onclick="var m=document.getElementById('ctryMore');var o=m.style.display==='none';m.style.display=o?'grid':'none';this.textContent=o?'Show fewer countries':'Show all ${ctry.length} countries';">Show all ${ctry.length} countries</button>` : ''}
     </div>`;
 }
 
