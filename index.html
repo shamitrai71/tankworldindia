@@ -34,18 +34,20 @@
   --ink: #172B4D;            /* text-heading */
   --ink-muted: #526173;      /* text-body */
   --ink-faint: #6C7888;      /* text-body, lightened for small labels */
-  --navy: #174A73;           /* primary-brand */
-  --blue: #087F8C;           /* accent-brand */
-  --blue-soft: #E6F2F4;      /* accent at 10% */
-  --rust: #B45309;           /* rust */
-  --rust-soft: #F8EEE6;      /* rust at 10% */
+  --navy: #0F3350;           /* deeper navy: second button shade */
+  --teal: #087F8C;           /* Tankonomics accent: used sparingly (focus, hover, small marks) */
+  --teal-soft: #E6F2F4;
+  --blue: #174A73;           /* primary-brand navy: links, buttons, selected states */
+  --blue-soft: #EAF0F6;      /* navy at 8% */
+  --rust: #526173;           /* neutral slate: no orange or red anywhere */
+  --rust-soft: #EEF1F5;
   --line: #DFE5EC;           /* border-main */
-  --line-blue: #B5D9DC;      /* accent at 30% */
+  --line-blue: #C9D6E2;
   --ok: #17804A;
   --ok-soft: #E3F5EB;
-  --champ-bg: #F9EBBE; --champ-line: #C49A1C; --champ-shadow: #E3C470; --champ-ink: #6B4E00; --champ-crown: #D4A017;
-  --feat-bg:  #E9EFFB; --feat-line:  #6C86C8; --feat-shadow:  #CBD7F1; --feat-ink:  #2F4B92;
-  --spon-bg:  #E2F3E8; --spon-line:  #6FAE86; --spon-shadow:  #C2E3CF; --spon-ink:  #23603F;
+  --champ-bg: #E3EBF3; --champ-line: #174A73; --champ-shadow: #B7C8DA; --champ-ink: #0F3350; --champ-crown: #174A73;
+  --feat-bg:  #EAF0F6; --feat-line:  #4A82B0; --feat-shadow:  #C9D6E2; --feat-ink:  #174A73;
+  --spon-bg:  #EEF1F5; --spon-line:  #7A8CA0; --spon-shadow:  #D5DCE4; --spon-ink:  #3E4C5C;
   --font-display: 'Space Grotesk', 'Segoe UI', system-ui, sans-serif;
   --font-body: 'Inter', 'Segoe UI', system-ui, sans-serif;
   /* Labels and codes now use the body face with even-width digits. */
@@ -360,7 +362,7 @@ main{ flex:1; min-width:0; padding:20px 24px 60px; }
   outline:1px solid var(--champ-line); outline-offset:-5px;
   background-image:
     linear-gradient(115deg, transparent 38%, rgba(255,255,255,0.65) 50%, transparent 62%),
-    linear-gradient(145deg, #FCF3D4 0%, var(--champ-bg) 55%, #F3DD9A 100%);
+    linear-gradient(145deg, #F1F5F9 0%, var(--champ-bg) 55%, #D5E1ED 100%);
   background-size:250% 100%, 100% 100%; background-position:120% 0, 0 0; background-repeat:no-repeat;
   transition:transform 0.12s, box-shadow 0.12s, background-position 0.7s ease;
 }
@@ -376,7 +378,7 @@ main{ flex:1; min-width:0; padding:20px 24px 60px; }
 .cp-tier-hero .cp-header{ margin-bottom:0; }
 .cp-tier-hero.tier-champion{
   outline:1px solid var(--champ-line); outline-offset:-6px;
-  background:linear-gradient(145deg, #FCF3D4 0%, var(--champ-bg) 55%, #F3DD9A 100%);
+  background:linear-gradient(145deg, #F1F5F9 0%, var(--champ-bg) 55%, #D5E1ED 100%);
 }
 /* Crown inside the Champion stamp */
 .tier-crown{ width:13px; height:10px; vertical-align:-1px; margin-right:4px; }
@@ -3812,15 +3814,17 @@ function sectionIndexOf(slug) {
   }
   return _sectionIndex[slug];
 }
+// Restrained blue-slate shades, in keeping with Tankonomics (no rainbow hues).
+const CAT_SHADES = ['#174A73', '#2F6A96', '#4A82B0', '#0F3350', '#5B7289', '#7A8CA0'];
 function l1Color(l1) {
   const i = CATEGORY_TREE.indexOf(l1);
-  return i < 0 ? '#6B7480' : `hsl(${Math.round(((i * 8) % CATEGORY_TREE.length) * 360 / CATEGORY_TREE.length)} 58% 40%)`;
+  return i < 0 ? '#6B7480' : CAT_SHADES[((i * 8) % CATEGORY_TREE.length) % CAT_SHADES.length];
 }
 function secDot(l1) { return `<i class="sec-dot" style="background:${l1Color(l1)}" aria-hidden="true"></i>`; }
 function sectionColor(slug) {
   const i = sectionIndexOf(slug);
   if (i == null) return '#6B7480';
-  return `hsl(${Math.round(((i * 8) % CATEGORY_TREE.length) * 360 / CATEGORY_TREE.length)} 58% 40%)`;
+  return CAT_SHADES[((i * 8) % CATEGORY_TREE.length) % CAT_SHADES.length];
 }
 function monogramOf(c) {
   const name = String(c.name || '');
@@ -4407,7 +4411,7 @@ function renderLandingPage() {
 // Palette-derived chart colors (option A): tints/shades of the app's own
 // blue / rust / green, plus neutrals — noticeable and multi-colour, but
 // still visibly "part of" this app rather than a separate visual language.
-const CHART_COLORS = ['#174A73', '#087F8C', '#EA7317', '#4A82B0', '#5FA8B0', '#B45309', '#94A3B8'];
+const CHART_COLORS = ['#174A73', '#087F8C', '#4A82B0', '#0F3350', '#5FA8B0', '#526173', '#94A3B8'];
 const CHART_EMPTY_COLOR = '#D8CFB8'; // --line, for the "untagged/other" slice
 
 /** Pure-SVG donut. segments: [{label, n, color}]. Renders a legend beside it.
@@ -8523,7 +8527,18 @@ function anPrintReport() {
     .an-fill{display:block;height:100%;background:#2F4B92;-webkit-print-color-adjust:exact;print-color-adjust:exact} .an-val{text-align:right;color:#444}
     table{width:100%;border-collapse:collapse;font-size:10px} th,td{border-bottom:1px solid #ddd;padding:3px 4px;text-align:left;vertical-align:top}
     th{background:#f2f2f2} tr{break-inside:avoid} .note{color:#555;font-style:italic}
-    @media print{body{margin:12mm}}</style></head><body>
+    @media print{body{margin:12mm}}
+/* ---- Tankonomics design language (7 Dec 2026): two navy shades for actions, teal only as a quiet accent ---- */
+.landing-search-btn,.cp-site,.cb-go,.btn-action,.btn-auth,.sheet-foot button,.cmp-btn.on,.view-toggle button[aria-pressed="true"],.rf-btn.active,.df-chip.active,.df-chip.sector.active,.city-pill.on,.cf-row.active,.sticky-back-btn:hover,.wider-btn:hover,.loc-map-link,.loc-map-link.loc-map-plain:hover,.btn-action.rust{
+  background:linear-gradient(180deg,#1D5A8A 0%,#174A73 55%,#0F3350 100%); border-color:#0F3350; color:#fff; }
+.landing-search-btn:hover,.cp-site:hover,.cb-go:hover,.btn-action:hover,.btn-auth:hover{ filter:brightness(1.08); }
+.btn-action.ghost,.loc-map-link.loc-map-plain,.btn-auth.ghost{ background:transparent; color:#174A73; border-color:#174A73; }
+.brand-mark span{ color:var(--teal); }
+:focus-visible{ outline:2px solid var(--teal); outline-offset:2px; }
+.search-box:focus,.landing-search-input:focus,.hdr-search input:focus,.edit-body input:focus,.edit-body textarea:focus,.edit-body select:focus{ border-color:var(--teal); }
+a:hover,.crumbs a:hover{ color:var(--teal); }
+.tag.hit,.an-chip,.cred-badge{ background:var(--teal-soft); }
+</style></head><body>
     <h1>TankWorld India — data analysis</h1>
     <div class="meta">Generated ${psEsc(new Date().toLocaleString())} · ${psEsc(anFilterSummary())}</div>
     <div class="stats"><div><b>${anNum(list.length)}</b>companies</div>
