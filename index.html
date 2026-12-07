@@ -23,21 +23,24 @@
    monospace "drawing sheet" numbering for the category taxonomy.
    ══════════════════════════════════════════════════════════════════════ */
 :root{
-  /* Redesign phase 1 (Nov 2026): white, blue and a raspberry accent.
-     The token NAMES are unchanged so every existing rule keeps working;
-     --rust now holds the raspberry accent. */
-  --paper: #F5F7FA;
-  --paper-raised: #FFFFFF;
-  --ink: #111827;
-  --ink-muted: #4B5563;
-  --ink-faint: #6B7480;
-  --navy: #12305A;
-  --blue: #1463D8;
-  --blue-soft: #E8F0FD;
-  --rust: #C8175D;
-  --rust-soft: #FBE4EE;
-  --line: #E3E8EF;
-  --line-blue: #BBD3F7;
+  /* Palette now matches Tankonomics exactly (7 Dec 2026). The token NAMES are
+     unchanged so every existing rule keeps working:
+       --blue  = Tankonomics teal accent  (links, hovers, selected states, glow)
+       --navy  = Tankonomics navy         (primary actions, navigation)
+       --rust  = Tankonomics amber-brown  (codes, "unclaimed", selective highlights)
+     The previous TWI palette is kept in TWI_Colour_Card_Previous.html. */
+  --paper: #F5F7FA;          /* bg-main */
+  --paper-raised: #FFFFFF;   /* bg-card */
+  --ink: #172B4D;            /* text-heading */
+  --ink-muted: #526173;      /* text-body */
+  --ink-faint: #6C7888;      /* text-body, lightened for small labels */
+  --navy: #174A73;           /* primary-brand */
+  --blue: #087F8C;           /* accent-brand */
+  --blue-soft: #E6F2F4;      /* accent at 10% */
+  --rust: #B45309;           /* rust */
+  --rust-soft: #F8EEE6;      /* rust at 10% */
+  --line: #DFE5EC;           /* border-main */
+  --line-blue: #B5D9DC;      /* accent at 30% */
   --ok: #17804A;
   --ok-soft: #E3F5EB;
   --champ-bg: #F9EBBE; --champ-line: #C49A1C; --champ-shadow: #E3C470; --champ-ink: #6B4E00; --champ-crown: #D4A017;
@@ -231,7 +234,7 @@ main{ flex:1; min-width:0; padding:20px 24px 60px; }
   padding:28px 24px; transition:transform 0.12s, box-shadow 0.12s;
 }
 .landing-region-block:hover{  box-shadow:0 6px 18px rgba(17,24,39,.08); }
-.landing-region-india{ background:var(--blue); color:#fff; }
+.landing-region-india{ background:var(--navy); color:#fff; }
 .landing-region-other{ background:var(--paper-raised); color:var(--ink); }
 .lr-label{ font-family:var(--font-mono); font-size:11px; letter-spacing:2px; margin-bottom:10px; opacity:0.85; }
 .lr-count{ font-family:var(--font-display); font-weight:700; font-size:clamp(32px,5vw,52px); line-height:1; margin-bottom:6px; }
@@ -467,7 +470,7 @@ main{ flex:1; min-width:0; padding:20px 24px 60px; }
 .cp-desc{ font-size:14px; line-height:1.65; color:var(--ink); margin:20px 0; max-width:640px; }
 .cp-links-row{ display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin-bottom:28px; }
 .cp-site{
-  display:inline-block; padding:9px 16px; background:var(--blue); color:var(--paper-raised);
+  display:inline-block; padding:9px 16px; background:var(--navy); color:var(--paper-raised);
   border-radius:var(--radius); font-family:var(--font-mono); font-size:12px; font-weight:600;
   text-decoration:none; letter-spacing:0.3px;
 }
@@ -811,8 +814,8 @@ a.cred-badge:hover{ border-color:var(--blue); }
 .auth-area{ display:flex; align-items:center; gap:8px; }
 .btn-auth{
   font-family:var(--font-mono); font-size:10.5px; letter-spacing:0.5px; cursor:pointer;
-  padding:7px 12px; border-radius:var(--radius); border:1px solid var(--blue);
-  background:var(--blue); color:var(--paper-raised); transition:opacity .15s;
+  padding:7px 12px; border-radius:var(--radius); border:1px solid var(--navy);
+  background:var(--navy); color:var(--paper-raised); transition:opacity .15s;
 }
 .btn-auth:hover{ opacity:.88; }
 .btn-auth.ghost{ background:transparent; color:var(--blue); }
@@ -4404,7 +4407,7 @@ function renderLandingPage() {
 // Palette-derived chart colors (option A): tints/shades of the app's own
 // blue / rust / green, plus neutrals — noticeable and multi-colour, but
 // still visibly "part of" this app rather than a separate visual language.
-const CHART_COLORS = ['#1B4B7A', '#C0602A', '#3E7A4F', '#4A82B0', '#D98A4E', '#6BA17A', '#8B93A0'];
+const CHART_COLORS = ['#174A73', '#087F8C', '#EA7317', '#4A82B0', '#5FA8B0', '#B45309', '#94A3B8'];
 const CHART_EMPTY_COLOR = '#D8CFB8'; // --line, for the "untagged/other" slice
 
 /** Pure-SVG donut. segments: [{label, n, color}]. Renders a legend beside it.
@@ -4534,8 +4537,8 @@ function renderSectionPage(sectionSlug) {
 
       <div class="donut-grid">
         ${donutChart('India / International', [
-          { label: 'India', n: nIndia, color: '#1B4B7A' },
-          { label: 'Other countries', n: nOther, color: '#C0602A' },
+          { label: 'India', n: nIndia, color: '#174A73' },
+          { label: 'Other countries', n: nOther, color: '#087F8C' },
         ], total, total === 0 ? 'No companies in this section yet.' : null)}
         ${donutChart('Sub-category Distribution', subDistSegs, subDistTotal,
           subDistTotal === 0 ? 'No sub-category data yet.' : null, 'category tags')}
