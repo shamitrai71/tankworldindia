@@ -8158,11 +8158,16 @@ function anRenderFilters() {
   const l2opts = [...anTally(anFiltered('l2'), f => f.l2).entries()].filter(([c]) => !AN.l1 || idx.parent[c] === AN.l1);
   const l3opts = [...anTally(anFiltered('l3'), f => f.l3).entries()].filter(([c]) => !AN.l2 || idx.parent[c] === AN.l2);
   const gapCounts = new Map(Object.keys(AN_GAPS).map(k => [k, anFiltered('gap').filter(c => AN_GAPS[k][1](anFacts(c))).length]));
-  const q = document.getElementById('anQ');
-  const qVal = q ? q.value : AN.q;
-  el.innerHTML = `
-    <label>Search<input id="anQ" class="${AN.q ? 'on' : ''}" type="text" value="${psEsc(qVal)}" placeholder="Name or slug…"
-      oninput="clearTimeout(window._anT); window._anT = setTimeout(() => { AN.q = this.value.trim(); anRefresh(); document.getElementById('anQ').focus(); }, 250)"></label>
+  // The search box is built once and never rebuilt, so typing keeps its focus and cursor.
+  let qLabel = document.getElementById('anQ')?.closest('label');
+  if (!qLabel || qLabel.parentElement !== el) {
+    el.innerHTML = `<label>Search<input id="anQ" type="text" value="${psEsc(AN.q || '')}" placeholder="Name or slug…" autocomplete="off" spellcheck="false"
+      oninput="clearTimeout(window._anT); window._anT = setTimeout(() => { AN.q = this.value.trim(); anRefresh(); }, 250)"></label>`;
+    qLabel = el.firstElementChild;
+  }
+  qLabel.querySelector('input').classList.toggle('on', !!AN.q);
+  while (qLabel.nextSibling) qLabel.nextSibling.remove();
+  qLabel.insertAdjacentHTML('afterend', `
     <label>Country${sel('country', 'All countries', opt(anTally(anFiltered('country'), f => [f.country])))}</label>
     <label>City${sel('city', AN.country ? 'All cities in ' + AN.country : 'All cities', opt(anTally(anFiltered('city'), f => f.cities)))}</label>
     <label>Category${sel('l1', 'All categories', opt(anTally(anFiltered('l1'), f => f.l1), byCode, anCode))}</label>
@@ -8171,8 +8176,7 @@ function anRenderFilters() {
     <label>Tier${sel('tier', 'Any tier', opt(anTally(anFiltered('tier'), f => [f.tier]), null, v => AN_TIER_LABEL[v]))}</label>
     <label>Data completeness${sel('gap', 'Any', [...gapCounts.entries()].map(([k, n]) => [k, `${AN_GAPS[k][0]} (${anNum(n)})`]))}</label>
     <label>Quality flag${sel('flag', 'Any', Object.keys(AN_FLAGS).map(k => [k, `${AN_FLAGS[k][0]} (${anNum(anFiltered('flag').filter(c => AN_FLAGS[k][1](c, anFacts(c))).length)})`]))}</label>
-    <label>Company type${sel('ctype', 'Any', COMPANY_TYPES.map(([k, l]) => [k, `${l} (${anNum(anFiltered('ctype').filter(c => companyTypes(c).has(k)).length)})`]))}</label>`;
-  if (document.activeElement && document.activeElement.id === 'anQ') { const i = document.getElementById('anQ'); i.setSelectionRange(i.value.length, i.value.length); }
+    <label>Company type${sel('ctype', 'Any', COMPANY_TYPES.map(([k, l]) => [k, `${l} (${anNum(anFiltered('ctype').filter(c => companyTypes(c).has(k)).length)})`]))}</label>`);
   // Active filters as removable chips
   const chips = [];
   if (AN.q) chips.push(['q', `“${AN.q}”`]);
